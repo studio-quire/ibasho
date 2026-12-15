@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: "Claude Opus 5.5" <noreply@anthropic.com>
+Date: Tue, 15 Dec 2026 22:32:08 +0000
+Subject: [PATCH 46/47] Texture downloads: the partial-content check runs again
+ (patch 44 had taken it away)
+
+Patch 44 put its download counter between onCompleted's `if (! status)` and that if's `else`, so the else
+became the counter's: `partial = (status == 206)` ran for map tiles only. Every other texture fetched in part
+(a Range request answered with 206, how textures are normally fetched) was taken for the whole asset: the
+pieces already held were dropped, and the first piece, often only the header, was marked complete, in the
+texture cache too, so the texture stayed at that detail. The counter now comes after the if/else, which is as
+Linden Lab wrote it, and still leaves map tiles out.
+
+Found by Kit, reading patch 44 against the base (studio-quire/ibasho#1).
+---
+ indra/newview/lltexturefetch.cpp | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/indra/newview/lltexturefetch.cpp b/indra/newview/lltexturefetch.cpp
+index 445cd7c..c026b9b 100644
+--- a/indra/newview/lltexturefetch.cpp
++++ b/indra/newview/lltexturefetch.cpp
+@@ -2029,10 +2029,6 @@ void LLTextureFetchWorker::onCompleted(LLCore::HttpHandle handle, LLCore::HttpRe
+                               << " host: " << ibasho::urlHost(mUrl) << LL_ENDL; // Ibasho: the host
+         }
+     }
+-    if (mFTType != FTT_MAP_TILE) // Ibasho: counted for textureStats
+-    {
+-        ibasho::noteTextureDownload(mUrl, (bool)status, status ? std::string() : status.toTerseString() + " " + reason);
+-    }
+     else
+     {
+         // A warning about partial (HTTP 206) data.  Some grid services
+@@ -2044,6 +2040,10 @@ void LLTextureFetchWorker::onCompleted(LLCore::HttpHandle handle, LLCore::HttpRe
+ 
+         partial = (par_status == status);
+     }
++    if (mFTType != FTT_MAP_TILE) // Ibasho: counted for textureStats, after the if/else above
++    {
++        ibasho::noteTextureDownload(mUrl, (bool)status, status ? std::string() : status.toTerseString() + " " + reason);
++    }
+ 
+     S32BytesImplicit data_size = callbackHttpGet(response, partial, success);
+ 

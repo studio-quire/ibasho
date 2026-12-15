@@ -75,7 +75,7 @@ names, for a container build made for some machine). `.github/workflows/viewer-l
 
 Ibasho numbers its releases itself: `indra/newview/VIEWER_VERSION.txt` holds MAJOR.MINOR.PATCH (`0.2.5`), and
 `configure.sh` sets the fourth part, the build number, to the number of commits in the Ibasho series on top
-of `BASE` (25 for the first release, `0.1.0.25`; 35 for `0.2.0.35`; 39 for `0.2.1.39`; 41 for `0.2.3.41`; 43 for `0.2.4.43`; 45 for `0.2.5.45`). Every change to the series, published or local, gives a
+of `BASE` (25 for the first release, `0.1.0.25`; 35 for `0.2.0.35`; 39 for `0.2.1.39`; 41 for `0.2.3.41`; 43 for `0.2.4.43`; 45 for `0.2.5.45`; 47 for `0.2.5.47`, a fix to 0.2.5). Every change to the series, published or local, gives a
 different version, and the channel name "Ibasho" tells it apart from any Linden Lab viewer. Linden Lab's own
 version of the base (26.4.0) is named in About. Re-run `configure.sh` before a release build so the number is
 current; `build.ps1` warns if the tree has moved on since.
@@ -379,13 +379,16 @@ Money, giving, attachments, offers, groups, places and people:
 - `textureStats {top=15}` -> `{gl_texture_mb, vertex_mb, budget_mb, free_budget_mb, discard_bias,
   system_memory_low, by_boost: {LEVEL: {count, mb, raw_mb, raw_count, faceless, on_screen, sizes}}, fetched_mb,
   fetched_count, biggest: [{id, boost, type, full, side, discard, desired, faces, on_screen, vsize, mb}],
-  downloads: {HOST: {ok, failed, last_failure}}, missing_count, missing_by_host: {HOST: {count, reasons:
-  {REASON: n}}}}`: where texture memory goes, for a budget that doesn't hold, and whether textures arrive.
-  MB are real bytes at each texture's current discard level (the budget counts about twice that); `top` is at
-  most 200. `fetched_count` is the texture list's length, which counts what the viewer wants, not what came:
-  a texture asked for and never delivered stays in it. What came is in `downloads` (0.2.5 and later): each
-  HTTP download since the viewer started, by the host it was asked of (the region's asset service for the
-  world's textures, the bake service for avatar bakes), `failed` with the last failure's status. And
+  downloads: {HOST: {ok, failed, failures: {STATUS: n}}}, missing_count, missing_by_host: {HOST: {count,
+  reasons: {REASON: n}}}}`: where texture memory goes, for a budget that doesn't hold, and whether textures
+  arrive. MB are real bytes at each texture's current discard level (the budget counts about twice that); `top`
+  is at most 200. `fetched_count` is the texture list's length, which counts what the viewer wants, not what
+  came: a texture asked for and never delivered stays in it. What came is in `downloads` (0.2.5 and later):
+  each HTTP download since the viewer started, by the host it was asked of (the region's asset service for the
+  world's textures, the bake service for avatar bakes), with the failures by status. Downloads aren't
+  textures: a texture often comes in two or more (its first 600 bytes, then as much as its size on screen
+  needs), and one the texture cache already holds in full takes none, so `ok` well below `fetched_count`
+  is normal on a machine that has run before. And
   `missing_count` is the textures the viewer gave up on and marked missing, by host with the failures'
   statuses. Map tiles aren't counted (missing ones are normal). A host with `ok` 0 and `failed` climbing is
   one this machine can't get textures from: the world draws grey.
@@ -542,6 +545,7 @@ read can't go out garbled.
 | `CMakeLists.txt` | the new files |
 | `llappviewer.cpp`, `llappviewer.h`, `llappviewerwin32.cpp`, `llfilesystem/lldir.cpp` | branding: the settings and cache folders, window class, single-instance mutex and splash text are Ibasho's own |
 | `llappviewer.cpp` | hook: no activation (`IbashoNoActivate`) set up before the splash screen |
+| `llappviewer.cpp` | the texture cache version is 10 (Linden Lab's is 9), so the first start after 0.2.5.45 clears the textures that release cached cut short |
 | `llpanellogin.cpp`, `panel_login.xml` | the viewer's name and version on the login screen |
 | `strings.xml` (en; translations drop their overrides), `floater_about.xml` (likewise) | the app name "Ibasho"; About credits Linden Lab's viewer as the base, says who doesn't support it, drops the Havok, Kakadu and Siren14 lines |
 | `res/viewerRes.rc`, `viewer_manifest.py` | the executable `IbashoViewer.exe`, version resources, installer name |
@@ -609,6 +613,8 @@ New files, all under the LGPL 2.1: `ibashohooks.h`, `ibashocommon.{h,cpp}`, `iba
 | 43 | Version: Ibasho 0.2.4 |
 | 44 | IbashoAgent textureStats: whether textures arrive (downloads by host, textures given up on) |
 | 45 | Version: Ibasho 0.2.5 |
+| 46 | Texture downloads: the partial-content check runs again (patch 44 had taken it away) |
+| 47 | Texture cache version 10: the cache 0.2.5.45 filled is cleared once |
 
 ## License and trademarks
 

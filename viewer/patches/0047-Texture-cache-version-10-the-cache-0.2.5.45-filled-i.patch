@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: "Claude Opus 5.5" <noreply@anthropic.com>
+Date: Tue, 15 Dec 2026 22:36:56 +0000
+Subject: [PATCH 47/47] Texture cache version 10: the cache 0.2.5.45 filled is
+ cleared once
+
+Ibasho 0.2.5.45 (patch 44) kept most textures it downloaded as their first piece, the 600 bytes asked for
+before a texture's size is known, marked complete, and wrote them to the texture cache that way. On the local
+grid, 17 of a session's 38 downloaded textures were cached so (plywood, the terrain, water, clouds, sun and
+moon); the ones the viewer asks for whole, bump maps and avatar textures, came complete. An entry marked
+complete is never fetched again, so those textures stay at the header's detail, in later sessions too, until
+the cache is cleared. Raising the texture cache version (Linden Lab's 9, here 10) has the viewer clear it at
+its first start after the update, which costs one fresh download of the textures it needs.
+---
+ indra/newview/llappviewer.cpp | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/indra/newview/llappviewer.cpp b/indra/newview/llappviewer.cpp
+index fe2b266..c770f4c 100644
+--- a/indra/newview/llappviewer.cpp
++++ b/indra/newview/llappviewer.cpp
+@@ -26,7 +26,8 @@
+  * Modified for Ibasho (2026-10-22, 2026-10-23, 2026-11-02): the app folder is named Ibasho; the splash
+  * text uses the app name; no update checks with Linden Lab's update service; no LibVLC; the window never
+  * takes focus by itself (IbashoNoActivate, set up before the splash); a hook for the frame rate cap
+- * (IbashoMaxFPS, IbashoIdleFPS). Changes are marked "Ibasho".
++ * (IbashoMaxFPS, IbashoIdleFPS); (2026-12-15) the texture cache version raised, to clear caches Ibasho 0.2.5.45
++ * filled with textures cut short. Changes are marked "Ibasho".
+  */
+ 
+ #include "llviewerprecompiledheaders.h"
+@@ -4637,7 +4638,9 @@ U32 LLAppViewer::getTextureCacheVersion()
+     // 2021-03-10 Bumping up by one to help obviate texture cache issues with
+     //            Simple Cache Viewer - see SL-14985 for more information
+     //const U32 TEXTURE_CACHE_VERSION = 8;
+-    const U32 TEXTURE_CACHE_VERSION = 9;
++    // Ibasho 0.2.5.47: 10, so the texture cache is cleared once. Ibasho 0.2.5.45 kept most textures it downloaded
++    // as their first piece marked complete, and a cache entry marked complete is never fetched again.
++    const U32 TEXTURE_CACHE_VERSION = 10;
+ 
+     return TEXTURE_CACHE_VERSION ;
+ }
