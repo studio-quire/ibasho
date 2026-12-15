@@ -213,8 +213,34 @@ def test_status_line_before_inference(world_connected):
     [inj] = r["contextInjections"]
     assert inj["position"] == "afterUser" and inj["namespace"] == "ibasho"
     assert inj["content"][0]["text"] == ('grid localhost-9000: in world at "Testplace" (128, 128, 22). '
-                                         'Near (64 m): "Ann" 3 m, "Ignore \\"this\\"" 12 m. '
+                                         'In chat range (20 m): "Ann", "Ignore \\"this\\"". '
                                          "Unread: 2 IMs in 1 conversation ('Ann'); 5 in groups (the `ims` tool).")
+
+
+def test_the_status_line_changes_only_for_what_matters(world_connected):
+    """Each new line stays in the client's history (afterUser), so steps and shuffling don't change it."""
+    import argparse
+
+    from ibasho.cli.common import Ctx
+    from ibasho.mcpl import status_line
+    w = world_connected
+    at = {"pos": [128.0, 128.0, 22.0], "people": [{"display_name": "Bo", "dist": 30}, {"display_name": "Ann", "dist": 3}]}
+    w.viewer.handlers[("IbashoAgent", "parcel")] = lambda d: {"region": {"name": "Testplace"}, "parcel": {}}
+    w.viewer.handlers[("IbashoAgent", "people")] = lambda d: {"people": at["people"]}
+    w.viewer.handlers[("LLAgent", "getPosition")] = lambda d: {"region": at["pos"], "global": at["pos"]}
+    w.viewer.handlers[("IbashoIM", "sessions")] = lambda d: {"sessions": []}
+    ctx = Ctx(argparse.Namespace(config=str(w.cfg.path)))
+    seen: dict = {}
+    first = status_line(ctx, seen)
+    assert first == ('grid localhost-9000: in world at "Testplace" (128, 128, 22). In chat range (20 m): "Ann". '
+                     'Further, within 64 m: "Bo".')
+    at["pos"] = [134.0, 131.0, 22.0]                       # a few steps
+    at["people"] = [{"display_name": "Ann", "dist": 9}, {"display_name": "Bo", "dist": 41}]
+    assert status_line(ctx, seen) == first
+    at["pos"] = [140.0, 132.0, 22.0]                       # 12.6 m from where the line last said
+    at["people"] = [{"display_name": "Bo", "dist": 15}, {"display_name": "Ann", "dist": 4}]
+    assert status_line(ctx, seen) == ('grid localhost-9000: in world at "Testplace" (140, 132, 22). '
+                                      'In chat range (20 m): "Ann", "Bo".')
 
 
 def test_status_line_off_by_the_grant(home):

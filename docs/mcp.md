@@ -186,10 +186,13 @@ kind of event, the sequence number, and who it's from (`authorId`, `authorName`)
 **The status line**, with `ibasho.status` on, goes after the newest message, just before the model's turn:
 
 ```
-Second Life: in world at "Sandbox Island" (128, 130, 22). Near (64 m): "Ann Example" 3 m, "Bo" 12 m. Unread: 1 IM in 1 conversation ('Bo') (the `ims` tool).
+Second Life: in world at "Sandbox Island" (128, 130, 22). In chat range (20 m): "Ann Example", "Bo". Further, within 64 m: "Cy". Unread: 1 IM in 1 conversation ('Bo') (the `ims` tool).
 ```
 
-with the unread part only when there are unread IMs, or that the avatar isn't in world, and that `up` logs in. Clients ask for it before every turn and allow it a few
+with the unread part only when there are unread IMs, or that the avatar isn't in world, and that `up` logs in. It
+changes only for what an agent might act on: people are in two bands, in chat range and further, by name without
+their distances (`people` has those), and the position stays as it was until the avatar has moved 10 m or into
+another region (`look` has it exactly). Clients ask for it before every turn and allow it a few
 seconds, so it's made at most every 10 seconds, and the last one stands in when the viewer is slow. It never sees
 the conversation: Ibasho asks for no permission to read it.
 
@@ -197,7 +200,8 @@ It's an `afterUser` injection because a client can keep one in the history where
 storing a new line only when it has changed), so nothing earlier moves. That matters on models that bind their
 reasoning to everything before it, such as Claude Opus 5.5 and Claude Fable 5.2: a line placed afresh at each turn
 would cost the replies after its old place their thinking, and rewrite the prompt cache from there. The price is a
-short line in the history each time where the avatar is, who's near, or the unread count changes.
+short line in the history each time the region, the rough position, who's in chat range or near, or the unread
+count changes.
 
 **Delivery.** Events go one at a time, in order. The server waits up to 30 seconds for the client to take each,
 then goes on, writing a line on its stderr, as it does for any the client refuses. They're read from the same

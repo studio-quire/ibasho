@@ -15,6 +15,7 @@ import contextlib
 import datetime as dt
 import json
 import logging
+import math
 import re
 import threading
 import time
@@ -37,6 +38,8 @@ STATUS_STALE = 120              # past this, an old line isn't given when a new 
 HIDDEN_WHILE_PUSHING = {"wait_events"}   # nothing for it to do then; still answers if called
 NEAR_M = 64
 NEAR_NAMES = 6
+CHAT_M = 20                     # chat range: the status line's closer band
+MOVED_M = 10                    # the status line's position moves on only after this far, or in a new region
 POLL_WAIT = 10
 
 # SPEC §6.2: the closed vocabulary of capability paths.
@@ -241,8 +244,12 @@ def quoted(name: str) -> str:
     return json.dumps(name, ensure_ascii=False)
 
 
-def status_line(ctx: Ctx) -> str:
-    """Where the avatar is and who's near, in a line. Blocking (viewer requests)."""
+def status_line(ctx: Ctx, seen: dict | None = None) -> str:
+    """Where the avatar is and who's near, in a line. Blocking (viewer requests).
+
+    Clients keep each new line in the history, so it changes only for what an agent might act on: people in two
+    bands (in chat range, further) without metres and by name, and the position held until the avatar has moved
+    MOVED_M or changed region (`seen`, kept by the caller, holds the last one shown)."""
     world = world_name(ctx.cfg.grid)
     api = ctx.api
     try:
@@ -272,6 +279,12 @@ def status_line(ctx: Ctx) -> str:
                       api.cmd("LLAgent", "getNearbyAvatarsList", {"dist": NEAR_M}, timeout=3).get("result", [])]
         except ApiError:
             people = None
+    if pos and seen is not None:
+        last = seen.get("pos")
+        if seen.get("region") == region and last and math.dist(last, pos[:3]) < MOVED_M:
+            pos = last
+        else:
+            seen["region"], seen["pos"] = region, [float(v) for v in pos[:3]]
     at = (quoted(region) + " " if region else "") + \
         ("(" + ", ".join(f"{v:.0f}" for v in pos[:3]) + ")" if pos else "")
     line = f"{world}: in world at {at.strip() or 'an unknown place'}."
@@ -282,12 +295,22 @@ def status_line(ctx: Ctx) -> str:
         return line + tail
     if not people:
         return line + f" Nobody within {NEAR_M} m." + tail
-    named = []
-    for p in people[:NEAR_NAMES]:
-        dist = f" {p['dist']:.0f} m" if isinstance(p.get("dist"), (int, float)) else ""
-        named.append(quoted(str(p.get("display_name") or p.get("username") or "?")) + dist)
+    def dist(p):
+        return p["dist"] if isinstance(p.get("dist"), (int, float)) else None
+
+    nearest = sorted(people, key=lambda p: (dist(p) is None, dist(p) or 0))[:NEAR_NAMES]
+    bands: list[list[str]] = [[], []]
+    for p in nearest:
+        d = dist(p)
+        bands[0 if d is not None and d <= CHAT_M else 1].append(
+            quoted(str(p.get("display_name") or p.get("username") or "?")))
+    parts = []
+    if bands[0]:
+        parts.append(f"In chat range ({CHAT_M} m): " + ", ".join(sorted(bands[0])))
+    if bands[1]:
+        parts.append(("Further, within" if bands[0] else "Within") + f" {NEAR_M} m: " + ", ".join(sorted(bands[1])))
     more = f", and {len(people) - NEAR_NAMES} more" if len(people) > NEAR_NAMES else ""
-    return line + f" Near ({NEAR_M} m): " + ", ".join(named) + more + "." + tail
+    return line + " " + ". ".join(parts) + more + "." + tail
 
 
 # ---------- the grant ----------
@@ -413,6 +436,7 @@ class Bridge:
         self.changed = None                # an anyio.Event, set and replaced when the grant changes
         self.status_cache: tuple[float, str] = (0.0, "")
         self.status_busy = False
+        self.status_seen: dict = {}        # the position the status line last showed (status_line)
         self.pushed = 0
         self.listens = 0                   # `listen` calls running (local chat isn't pushed meanwhile)
         self.list_ids: set = set()         # tools/list requests the SDK hasn't answered yet
@@ -607,7 +631,7 @@ class Bridge:
 
         def make():
             try:
-                line = status_line(Ctx(_Args(self.config)))
+                line = status_line(Ctx(_Args(self.config)), self.status_seen)
             except Exception as e:   # the line is a courtesy; a failure is logged, never the turn's problem
                 log.warning("status line: %s", e)
                 line = ""
