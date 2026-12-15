@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 
-EVERYTHING = ["tools", "pushEvents", "contextHooks.beforeInference.inject.beforeUser"]
+EVERYTHING = ["tools", "pushEvents", "contextHooks.beforeInference.inject.afterUser"]
 
 
 class Host:

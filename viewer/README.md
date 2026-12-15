@@ -73,9 +73,9 @@ names, for a container build made for some machine). `.github/workflows/viewer-l
 
 ### Version
 
-Ibasho numbers its releases itself: `indra/newview/VIEWER_VERSION.txt` holds MAJOR.MINOR.PATCH (`0.2.4`), and
+Ibasho numbers its releases itself: `indra/newview/VIEWER_VERSION.txt` holds MAJOR.MINOR.PATCH (`0.2.5`), and
 `configure.sh` sets the fourth part, the build number, to the number of commits in the Ibasho series on top
-of `BASE` (25 for the first release, `0.1.0.25`; 35 for `0.2.0.35`; 39 for `0.2.1.39`; 41 for `0.2.3.41`; 43 for `0.2.4.43`). Every change to the series, published or local, gives a
+of `BASE` (25 for the first release, `0.1.0.25`; 35 for `0.2.0.35`; 39 for `0.2.1.39`; 41 for `0.2.3.41`; 43 for `0.2.4.43`; 45 for `0.2.5.45`). Every change to the series, published or local, gives a
 different version, and the channel name "Ibasho" tells it apart from any Linden Lab viewer. Linden Lab's own
 version of the base (26.4.0) is named in About. Re-run `configure.sh` before a release build so the number is
 current; `build.ps1` warns if the tree has moved on since.
@@ -378,9 +378,17 @@ Money, giving, attachments, offers, groups, places and people:
   module) or refuses the words.
 - `textureStats {top=15}` -> `{gl_texture_mb, vertex_mb, budget_mb, free_budget_mb, discard_bias,
   system_memory_low, by_boost: {LEVEL: {count, mb, raw_mb, raw_count, faceless, on_screen, sizes}}, fetched_mb,
-  fetched_count, biggest: [{id, boost, type, full, side, discard, desired, faces, on_screen, vsize, mb}]}`:
-  where texture memory goes, for a budget that doesn't hold. MB are real bytes at each texture's current
-  discard level (the budget counts about twice that); `top` is at most 200.
+  fetched_count, biggest: [{id, boost, type, full, side, discard, desired, faces, on_screen, vsize, mb}],
+  downloads: {HOST: {ok, failed, last_failure}}, missing_count, missing_by_host: {HOST: {count, reasons:
+  {REASON: n}}}}`: where texture memory goes, for a budget that doesn't hold, and whether textures arrive.
+  MB are real bytes at each texture's current discard level (the budget counts about twice that); `top` is at
+  most 200. `fetched_count` is the texture list's length, which counts what the viewer wants, not what came:
+  a texture asked for and never delivered stays in it. What came is in `downloads` (0.2.5 and later): each
+  HTTP download since the viewer started, by the host it was asked of (the region's asset service for the
+  world's textures, the bake service for avatar bakes), `failed` with the last failure's status. And
+  `missing_count` is the textures the viewer gave up on and marked missing, by host with the failures'
+  statuses. Map tiles aren't counted (missing ones are normal). A host with `ok` 0 and `failed` climbing is
+  one this machine can't get textures from: the world draws grey.
 
 Uploads and wearables:
 
@@ -537,7 +545,7 @@ read can't go out garbled.
 | `llpanellogin.cpp`, `panel_login.xml` | the viewer's name and version on the login screen |
 | `strings.xml` (en; translations drop their overrides), `floater_about.xml` (likewise) | the app name "Ibasho"; About credits Linden Lab's viewer as the base, says who doesn't support it, drops the Havok, Kakadu and Siren14 lines |
 | `res/viewerRes.rc`, `viewer_manifest.py` | the executable `IbashoViewer.exe`, version resources, installer name |
-| `VIEWER_VERSION.txt` | `0.2.4` |
+| `VIEWER_VERSION.txt` | `0.2.5` |
 | `llversioninfo.cpp` | the Ibasho channel counts as a release channel (the menu bar's normal colour) |
 | `llappviewer.cpp`, `settings.xml`, `panel_preferences_setup.xml`, `notifications.xml` (en; translations drop their override), `viewer_manifest.py` | no update checks (Linden Lab's update service isn't asked), no release notes popping up, no update settings, a grid asking for a newer viewer doesn't point to Linden Lab's download; `build_data.json` names Ibasho and no update service |
 | `settings.xml` (`ReportBugURL`), `menu_viewer.xml`, `strings.xml` | Help > Report Bug opens Ibasho's issue tracker; Linden Lab's bug-reporting links gone; freeze and missing-file messages don't send people to Linden Lab's support |
@@ -546,6 +554,7 @@ read can't go out garbled.
 | icons and logos | `icons/test`, `res/*.ico`, installer icons, the login logos, the system-message badge, the place-link icon, the system folder icons, the map placeholder and the home tab icon are Ibasho's own artwork ([`art/make_art.py`](art/make_art.py)), recorded in `doc/LICENSE-logos.txt`; no image of Linden Lab's marks is left in the build |
 | `newview/CMakeLists.txt`, `viewer_manifest.py`, `licenses-linux.txt`, `linux_tools/ibasho-viewer.sh` | Linux: no LibVLC or example plugin; the package starts with `ibasho-viewer` and has `bin/ibasho-viewer-bin`, without Linden Lab's desktop integration; `licenses.txt` as on Windows, plus SDL3 |
 | `llcommon/llleap.cpp`, `llleap.h`, `llappviewer.cpp`, `llviewermedia.cpp`, `llviewerwindow.cpp`, `llviewertexture.cpp` | servers: when a LEAP plugin last asked something; the frame rate cap and its idle rate; no web plugin and no preloaded web floaters; the texture budget, and the size limits that hold within it, bakes included (`ibashoserver.cpp` holds the rest, gives freed memory back, and answers `textureStats`) |
+| `lltexturefetch.cpp`, `llviewertexture.cpp` | each texture download's outcome counted by the host it was asked of, and each texture given up on, for `textureStats`; the host in the viewer's warnings for both |
 | `llappviewerlinux.cpp` | Linux: where the disks give no id (a container), the serial number Linden Lab sees comes from an id of the install's own (`install_id` in the settings folder, made at random once) rather than from nothing, which every such install would share |
 
 New files, all under the LGPL 2.1: `ibashohooks.h`, `ibashocommon.{h,cpp}`, `ibashoim.cpp`, `ibashoobjects.cpp`, `ibasholimits.cpp`,
@@ -598,6 +607,8 @@ New files, all under the LGPL 2.1: `ibashohooks.h`, `ibashocommon.{h,cpp}`, `iba
 | 41 | Version: Ibasho 0.2.3 |
 | 42 | IbashoIM voice calls (call, answer, hangUp, calls) and IbashoAgent follow |
 | 43 | Version: Ibasho 0.2.4 |
+| 44 | IbashoAgent textureStats: whether textures arrive (downloads by host, textures given up on) |
+| 45 | Version: Ibasho 0.2.5 |
 
 ## License and trademarks
 

@@ -16,6 +16,7 @@ from .. import config as config_mod, launch, procs, stub
 from ..config import LINDEN_GRIDS, flag_check, leap_token, save_flag_check
 from ..api import ApiError, Down
 from .common import Ctx, Fail, is_uuid, name_of, names, out_json, position, short
+from . import textures
 
 
 def register(sub):
@@ -98,6 +99,17 @@ def check(ctx: Ctx, a):
         print("policy: also passes on " + ", ".join(cfg.policy_allow) + " (docs/safety.md)")
     st = ctx.api.is_up() if cfg.token_file.exists() else None
     print("daemon " + ("up" if st else "down"))
+    tex = textures.stats(ctx) if st else None
+    if tex:
+        for line in textures.summary(tex):
+            print(line)
+        for host, n, why in textures.out_of_reach(tex["downloads"]):
+            notes.append(f"no texture download from {host} has come back ({n} failed, most with {why}), "
+                         "so the world draws grey: something between this machine and that host (a proxy or "
+                         "firewall?) may be refusing them")
+    else:
+        print("textures: whether they arrive can't be seen from here until the viewer is in world (viewers from "
+              "0.2.5); check again then, and `look` says so if they stop arriving")
     for n in notes:
         print("NOTE: " + n)
     for p in problems:

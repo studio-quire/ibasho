@@ -1,0 +1,258 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: "Claude Opus 5.5" <noreply@anthropic.com>
+Date: Tue, 15 Dec 2026 14:32:09 +0000
+Subject: [PATCH 44/45] IbashoAgent textureStats: whether textures arrive
+ (downloads by host, textures given up on)
+
+The world's shapes, sky and water come over the region's connection, textures and avatar bakes over HTTP from
+asset hosts. Where those hosts can't be reached (a proxy that lets the region through but not them), everything
+draws grey and nothing said why: textureStats' fetched_count is the texture list's length, which counts what
+the viewer wants, so a texture asked for and never delivered stays in it. Now each download is counted where it
+completes, by the host it was asked of: downloads {HOST: {ok, failed, failures: {status: n}}}; and each texture
+the viewer gives up on (marks missing): missing_count, with missing_by_host {HOST: {count, reasons}}. Map tiles
+aren't counted, as missing ones are normal. The viewer's warnings for both name the host.
+
+Asked for in studio-quire/ibasho#1 by Kit, who found a grey world on a Linux host whose egress was proxied: 0
+of 2,838 texture downloads succeeded, all to the asset and bake hosts, while fetched_count never showed it.
+---
+ indra/newview/ibashoagent.cpp     |  5 +-
+ indra/newview/ibashohooks.h       |  9 ++-
+ indra/newview/ibashoserver.cpp    | 93 ++++++++++++++++++++++++++++++-
+ indra/newview/lltexturefetch.cpp  | 11 +++-
+ indra/newview/llviewertexture.cpp | 11 +++-
+ 5 files changed, 122 insertions(+), 7 deletions(-)
+
+diff --git a/indra/newview/ibashoagent.cpp b/indra/newview/ibashoagent.cpp
+index 603fed6..b93ae1b 100644
+--- a/indra/newview/ibashoagent.cpp
++++ b/indra/newview/ibashoagent.cpp
+@@ -1303,7 +1303,10 @@ public:
+         add("textureStats",
+             "Where texture memory goes: the viewer's totals and discard bias, the fetched textures by boost level\n"
+             "(count, MB at their current discard level, raw copies, faceless, on screen, by size), and the\n"
+-            "[\"top\"] (15, at most 200) largest. MB are real bytes, not the budget's doubled count.",
++            "[\"top\"] (15, at most 200) largest. MB are real bytes, not the budget's doubled count. And whether\n"
++            "textures arrive, since the viewer started: [\"downloads\"] by host {ok, failed, failures: {status: n}}, and\n"
++            "[\"missing_count\"], the textures given up on, with [\"missing_by_host\"] {count, reasons}. Map tiles\n"
++            "aren't counted.",
+             [](const LLSD& data) { Response response(ibasho::textureStats(data), data); });
+         add("getHidden",
+             "Avatar hiding state: {mode, ids, except, in_snapshots, hidden_now: [avatar ids hidden at the\n"
+diff --git a/indra/newview/ibashohooks.h b/indra/newview/ibashohooks.h
+index 1eb2f1b..c09564d 100644
+--- a/indra/newview/ibashohooks.h
++++ b/indra/newview/ibashohooks.h
+@@ -113,8 +113,15 @@ namespace ibasho
+     // avatar bakes and my avatar's textures at most 512, the world's at most RenderMaxTextureResolution, even
+     // where a loaded callback asks for more. 0 otherwise.
+     S32 textureDiscardFloor(S32 boost, S32 full_width, S32 full_height);
+-    // IbashoAgent textureStats: where texture memory goes.
++    // IbashoAgent textureStats: where texture memory goes, and whether textures arrive.
+     LLSD textureStats(const LLSD& data);
++    // For textureStats: each texture download's outcome by the host it was asked of (from the fetch thread), and
++    // each texture the viewer gives up on (url empty: the region's asset service), with the failure's status.
++    void noteTextureDownload(const std::string& url, bool ok, const std::string& failure);
++    void noteTextureMissing(const std::string& url, const std::string& failure);
++    // The host of a URL, or "" ([scheme://][user@]host[:port][/...]); the host of the region's asset service.
++    std::string urlHost(const std::string& url);
++    std::string regionAssetHost();
+ }
+ 
+ #endif
+diff --git a/indra/newview/ibashoserver.cpp b/indra/newview/ibashoserver.cpp
+index 94e103a..dd64c96 100644
+--- a/indra/newview/ibashoserver.cpp
++++ b/indra/newview/ibashoserver.cpp
+@@ -4,8 +4,8 @@
+  *         with a lower one while no LEAP plugin is asking anything, no web browser plugin, a
+  *         texture budget that holds (avatar bakes held to 512 within it), and memory given back to the
+  *         system now and then. Each is a setting, off by default; Ibasho's tools set them. And where
+- *         texture memory goes (IbashoAgent textureStats).
+- *         Written by Claude Opus 5.5, 2026-11-02 and 2026-11-03.
++ *         texture memory goes, and whether textures arrive at all (IbashoAgent textureStats).
++ *         Written by Claude Opus 5.5, 2026-11-02, 2026-11-03 and 2026-12-15.
+  *
+  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+  * Ibasho viewer source code: an addition to the Second Life Viewer Source Code
+@@ -39,9 +39,12 @@
+ #include "lltimer.h"
+ #include "llvertexbuffer.h"
+ #include "llviewercontrol.h"
++#include "llviewerregion.h"
+ #include "llviewertexture.h"
+ #include "llviewertexturelist.h"
+ 
++#include <mutex>
++
+ #if LL_LINUX
+ #include <malloc.h>
+ #endif
+@@ -151,6 +154,64 @@ S32 textureDiscardFloor(S32 boost, S32 full_width, S32 full_height)
+     return floor;
+ }
+ 
++// Whether textures arrive. Counting the texture list can't say: a texture that was asked for and never came stays
++// in it. So downloads are counted where each one completes, by the host it was asked of, and textures where the
++// viewer gives up on them (marks them missing), with why. Map tiles are left out, as missing ones are normal.
++namespace
++{
++struct Download { S32 ok = 0, failed = 0; std::map<std::string, S32> failures; };
++struct Missing { S32 count = 0; std::map<std::string, S32> reasons; };
++std::mutex sTallyMutex;
++std::map<std::string, Download> sDownloads;
++std::map<std::string, Missing> sMissing;
++S32 sMissingCount = 0;
++}
++
++std::string urlHost(const std::string& url)
++{
++    size_t start = url.find("://");
++    start = start == std::string::npos ? 0 : start + 3;
++    size_t end = url.find_first_of("/?#", start);
++    std::string authority = url.substr(start, end == std::string::npos ? std::string::npos : end - start);
++    size_t at = authority.rfind('@');
++    if (at != std::string::npos)
++        authority = authority.substr(at + 1);
++    size_t colon = authority.rfind(':');
++    if (colon != std::string::npos && authority.find(']') == std::string::npos)
++        authority = authority.substr(0, colon);
++    return authority;
++}
++
++std::string regionAssetHost()
++{
++    LLViewerRegion* region = gAgent.getRegion();
++    return urlHost(region ? region->getViewerAssetUrl() : std::string());
++}
++
++void noteTextureDownload(const std::string& url, bool ok, const std::string& failure)
++{
++    std::string host = urlHost(url);
++    std::lock_guard<std::mutex> lock(sTallyMutex);
++    Download& d = sDownloads[host];
++    if (ok)
++        d.ok++;
++    else
++    {
++        d.failed++;
++        d.failures[failure]++;
++    }
++}
++
++void noteTextureMissing(const std::string& url, const std::string& failure)
++{
++    std::string host = url.empty() ? regionAssetHost() : urlHost(url);
++    std::lock_guard<std::mutex> lock(sTallyMutex);
++    sMissingCount++;
++    Missing& m = sMissing[host];
++    m.count++;
++    m.reasons[failure.empty() ? "no download failure (an oversized or undecodable image)" : failure]++;
++}
++
+ // Where the texture memory goes, for finding why a budget doesn't hold: the viewer's own totals and bias, then
+ // the fetched textures grouped by boost level (bytes of each one's GL image at its current discard level, its
+ // raw copies in memory), and the largest few. MB are real ones, not the doubled count the budget is measured in.
+@@ -252,6 +313,34 @@ LLSD textureStats(const LLSD& data)
+     for (size_t i = 0; i < biggest.size() && (S32)i < top; ++i)
+         big.append(biggest[i].info);
+     out["biggest"] = big;
++
++    std::lock_guard<std::mutex> lock(sTallyMutex);
++    LLSD downloads = LLSD::emptyMap();
++    for (const auto& [host, d] : sDownloads)
++    {
++        LLSD e;
++        e["ok"] = d.ok;
++        e["failed"] = d.failed;
++        LLSD failures = LLSD::emptyMap();
++        for (const auto& [status, n] : d.failures)
++            failures[status] = n;
++        e["failures"] = failures;
++        downloads[host] = e;
++    }
++    out["downloads"] = downloads;
++    out["missing_count"] = sMissingCount;
++    LLSD missing = LLSD::emptyMap();
++    for (const auto& [host, m] : sMissing)
++    {
++        LLSD e;
++        e["count"] = m.count;
++        LLSD reasons = LLSD::emptyMap();
++        for (const auto& [reason, n] : m.reasons)
++            reasons[reason] = n;
++        e["reasons"] = reasons;
++        missing[host] = e;
++    }
++    out["missing_by_host"] = missing;
+     return out;
+ }
+ 
+diff --git a/indra/newview/lltexturefetch.cpp b/indra/newview/lltexturefetch.cpp
+index a0d7aac..445cd7c 100644
+--- a/indra/newview/lltexturefetch.cpp
++++ b/indra/newview/lltexturefetch.cpp
+@@ -22,6 +22,9 @@
+  *
+  * Linden Research, Inc., 945 Battery Street, San Francisco, CA  94111  USA
+  * $/LicenseInfo$
++ *
++ * Modified for Ibasho (2026-12-15): each download's outcome counted by host for IbashoAgent textureStats, and the
++ * host in the failure warning. Changes are marked "Ibasho".
+  */
+ 
+ #include "llviewerprecompiledheaders.h"
+@@ -63,6 +66,7 @@
+ #include "bufferstream.h"
+ #include "llcorehttputil.h"
+ #include "llhttpretrypolicy.h"
++#include "ibashohooks.h" // Ibasho
+ 
+ LLTrace::CountStatHandle<F64> LLTextureFetch::sCacheHit("texture_cache_hit");
+ LLTrace::CountStatHandle<F64> LLTextureFetch::sCacheAttempt("texture_cache_attempt");
+@@ -2021,9 +2025,14 @@ void LLTextureFetchWorker::onCompleted(LLCore::HttpHandle handle, LLCore::HttpRe
+         if (mFTType != FTT_MAP_TILE) // missing map tiles are normal, don't complain about them.
+         {
+             LL_WARNS(LOG_TXT) << "CURL GET FAILED, status: " << status.toTerseString()
+-                              << " reason: " << reason << LL_ENDL;
++                              << " reason: " << reason
++                              << " host: " << ibasho::urlHost(mUrl) << LL_ENDL; // Ibasho: the host
+         }
+     }
++    if (mFTType != FTT_MAP_TILE) // Ibasho: counted for textureStats
++    {
++        ibasho::noteTextureDownload(mUrl, (bool)status, status ? std::string() : status.toTerseString() + " " + reason);
++    }
+     else
+     {
+         // A warning about partial (HTTP 206) data.  Some grid services
+diff --git a/indra/newview/llviewertexture.cpp b/indra/newview/llviewertexture.cpp
+index 7153e8d..a0f5ebd 100644
+--- a/indra/newview/llviewertexture.cpp
++++ b/indra/newview/llviewertexture.cpp
+@@ -25,7 +25,8 @@
+  * $/LicenseInfo$
+  *
+  * Modified for Ibasho (2026-11-02, 2026-11-03): a texture budget that holds (IbashoTextureBudget), avatar
+- * bakes included. Changes are marked "Ibasho".
++ * bakes included; (2026-12-15) each texture given up on counted for IbashoAgent textureStats, with the host it
++ * was asked of in the warning. Changes are marked "Ibasho".
+  */
+ 
+ #include "llviewerprecompiledheaders.h"
+@@ -2294,9 +2295,15 @@ void LLViewerFetchedTexture::setIsMissingAsset(bool is_missing)
+     }
+     if (is_missing)
+     {
++        if (getFTType() != FTT_MAP_TILE) // Ibasho: counted for textureStats
++        {
++            ibasho::noteTextureMissing(mUrl, mLastHttpGetStatus ? std::string()
++                                       : mLastHttpGetStatus.toTerseString() + " " + mLastHttpGetStatus.toString());
++        }
+         if (mUrl.empty())
+         {
+-            LL_WARNS() << mID << ": Marking image as missing" << LL_ENDL;
++            LL_WARNS() << mID << ": Marking image as missing (asked of " << ibasho::regionAssetHost() << ")"
++                       << LL_ENDL; // Ibasho: the host it was asked of
+         }
+         else
+         {

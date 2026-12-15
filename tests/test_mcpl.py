@@ -82,7 +82,7 @@ def test_policy():
     r = pol.update({"effectiveCapabilities": ["pushEvents"], "disabled": ["ibasho.chat"]})
     assert r["mode"] == "degraded"
     off = {u["featureSet"]: u["missingCapabilities"] for u in r["unavailableFeatures"]}
-    assert off == {"ibasho.chat": [], "ibasho.status": ["contextHooks.beforeInference.inject.beforeUser"]}
+    assert off == {"ibasho.chat": [], "ibasho.status": ["contextHooks.beforeInference.inject.afterUser"]}
     assert pol.active(mcpl.MESSAGES) and not pol.active(mcpl.CHAT)
     pol.update({"effectiveCapabilities": ["*"], "enabled": ["ibasho.messages"]})   # `*` is one segment only
     assert pol.active(mcpl.MESSAGES) and not pol.active(mcpl.NOTICES)
@@ -211,7 +211,7 @@ def test_status_line_before_inference(world_connected):
                                                   "userMessage": None})["result"]
     assert r["featureSet"] == "ibasho.status"
     [inj] = r["contextInjections"]
-    assert inj["position"] == "beforeUser" and inj["namespace"] == "ibasho"
+    assert inj["position"] == "afterUser" and inj["namespace"] == "ibasho"
     assert inj["content"][0]["text"] == ('grid localhost-9000: in world at "Testplace" (128, 128, 22). '
                                          'Near (64 m): "Ann" 3 m, "Ignore \\"this\\"" 12 m. '
                                          "Unread: 2 IMs in 1 conversation ('Ann'); 5 in groups (the `ims` tool).")

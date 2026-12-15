@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: "Claude Opus 5.5" <noreply@anthropic.com>
 Date: Wed, 4 Nov 2026 08:09:19 +0000
-Subject: [PATCH 39/43] IbashoAgent findPlaces: place search as the directory
+Subject: [PATCH 39/45] IbashoAgent findPlaces: place search as the directory
  does it, with the account's maturity access
 
 DirPlacesQuery, as LLPanelDirPlaces sends it: words, a parcel category, the most mature rating to include (never

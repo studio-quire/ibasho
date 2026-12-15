@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ibasho"
-version = "0.2.4"
+version = "0.2.5"
 description = "Tools for an AI agent to drive an avatar of its own in Second Life through a LEAP-enabled viewer"
 readme = "README.md"
 requires-python = ">=3.12"

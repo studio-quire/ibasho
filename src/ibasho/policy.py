@@ -170,7 +170,7 @@ ALLOWED: dict[str, dict[str, str | None]] = {
         "balance", "pay", "give", "attach", "detach", "attachPoints", "offerFriendship", "offerTeleport",
         "requestTeleport", "joinGroup", "leaveGroup", "activateGroup", "setHome", "parcel", "people", "friends",
         "names", "upload", "uploadMesh", "wearables", "createWearable", "editWearable", "rebake", "move", "stop",
-        "follow", "following", "probeGround", "messages")),
+        "follow", "following", "probeGround", "messages", "textureStats")),
         # a name search like the viewer's avatar picker, reading a profile, reading one of my notecards, a region
         # looked up on the map, and the directory's place search, within the person's maturity setting (viewers
         # that have them); my own profile and display name, whatever the agent chooses to put there

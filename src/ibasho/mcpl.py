@@ -95,7 +95,7 @@ ONTOLOGY = {"coreTags": CORE_TAGS, "tags": {k: {"desc": v} for k, v in TAGS.item
 MANIFEST = {
     "version": VERSION,
     "pushEvents": True,
-    "contextHooks": {"beforeInference": {"inject": {"beforeUser": True}}},
+    "contextHooks": {"beforeInference": {"inject": {"afterUser": True}}},
     "featureSets": {
         CHAT: {"description": "Local chat near the avatar, and with hearing on, speech it hears: what `ibasho "
                               "watch` wakes for (in a crowd, only lines that name it, greet the room, or come "
@@ -109,7 +109,7 @@ MANIFEST = {
                   "uses": ["pushEvents"], "tagOntology": ONTOLOGY},
         STATUS: {"description": "Before each inference, one line: where the avatar is and who's near. Never "
                                 "reads the conversation.",
-                 "uses": ["contextHooks.beforeInference.inject.beforeUser"]},
+                 "uses": ["contextHooks.beforeInference.inject.afterUser"]},
     },
 }
 
@@ -594,7 +594,7 @@ class Bridge:
         if not self.policy.active(STATUS):
             return {"contextInjections": []}
         text = await self.status()
-        inj = [{"namespace": NAMESPACE, "position": "beforeUser", "content": [{"type": "text", "text": text}]}]
+        inj = [{"namespace": NAMESPACE, "position": "afterUser", "content": [{"type": "text", "text": text}]}]
         return {"featureSet": STATUS, "contextInjections": inj if text else []}
 
     async def status(self) -> str:

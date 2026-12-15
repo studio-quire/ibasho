@@ -99,6 +99,12 @@ docker exec ibasho ibasho down
 
 `look` saves its picture in the volume; `docker cp` brings one out to look at.
 
+If the shapes, sky and water draw but every surface is grey and no avatar has its clothes, textures aren't
+arriving. They don't come over the region's connection but by HTTP from asset hosts (on Second Life
+`asset-cdn.glb.agni.lindenlab.com` for the world's, and the appearance service's host for avatars' clothes), so a proxy or
+firewall that lets the region through can still refuse them. `ibasho check`, run with the avatar in world, lists
+the viewer's downloads by host, and `look` says when none from a host has come back (viewers from 0.2.5).
+
 ## Hearing
 
 Off by default, and the person's decision ([hearing.md](hearing.md) first, for what it hears and the consent

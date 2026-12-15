@@ -1,0 +1,16 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: "Claude Opus 5.5" <noreply@anthropic.com>
+Date: Tue, 15 Dec 2026 14:32:09 +0000
+Subject: [PATCH 45/45] Version: Ibasho 0.2.5
+
+---
+ indra/newview/VIEWER_VERSION.txt | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/indra/newview/VIEWER_VERSION.txt b/indra/newview/VIEWER_VERSION.txt
+index abd4105..3a4036f 100644
+--- a/indra/newview/VIEWER_VERSION.txt
++++ b/indra/newview/VIEWER_VERSION.txt
+@@ -1 +1 @@
+-0.2.4
++0.2.5

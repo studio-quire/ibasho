@@ -147,12 +147,14 @@ is there so they can always be told apart from the person's or the harness's wor
 | `ibasho.chat` | local chat, heard speech, objects' digests | `pushEvents` |
 | `ibasho.messages` | IMs from people and objects, group digests, the unread count | `pushEvents` |
 | `ibasho.notices` | dialogs, offers, payments, refusals, script errors, the connection, other notices | `pushEvents` |
-| `ibasho.status` | a line before each of the model's turns: where the avatar is and who's near | `contextHooks.beforeInference.inject.beforeUser` |
+| `ibasho.status` | a line before each of the model's turns: where the avatar is and who's near | `contextHooks.beforeInference.inject.afterUser` |
 
 What's off is left out, and the rest still comes; the agent can still `look`, `listen` and use `ims`.
 `wait_events` is in the tool list only when all three event sets are off; when that changes, the server tells the
 client its tool list has changed (`notifications/tools/list_changed`). A client that calls it anyway while events
-are pushed is told so at once.
+are pushed is told so at once. On models that bind their reasoning to the request it was made in (Claude Opus 5.5,
+Claude Fable 5.2), a tool added or removed mid-conversation costs every reply before it its thinking, so a client
+does best to settle the event sets before it first lists the tools, as Connectome does.
 
 **Tags** say what each event is, in MCPL's shared vocabulary, so the client's rules can decide what wakes the agent
 at once, what waits, and what never wakes it (in Connectome an event that doesn't wake the agent still reaches its
@@ -181,7 +183,7 @@ Each event also carries an `eventId` (`ibasho-` and the event log's sequence num
 time it happened, and an `origin` that clients keep for their rules rather than showing the agent: the grid, the
 kind of event, the sequence number, and who it's from (`authorId`, `authorName`) or which IM session.
 
-**The status line**, with `ibasho.status` on, goes just before the model's turn and isn't kept in the history:
+**The status line**, with `ibasho.status` on, goes after the newest message, just before the model's turn:
 
 ```
 Second Life: in world at "Sandbox Island" (128, 130, 22). Near (64 m): "Ann Example" 3 m, "Bo" 12 m. Unread: 1 IM in 1 conversation ('Bo') (the `ims` tool).
@@ -190,6 +192,12 @@ Second Life: in world at "Sandbox Island" (128, 130, 22). Near (64 m): "Ann Exam
 with the unread part only when there are unread IMs, or that the avatar isn't in world, and that `up` logs in. Clients ask for it before every turn and allow it a few
 seconds, so it's made at most every 10 seconds, and the last one stands in when the viewer is slow. It never sees
 the conversation: Ibasho asks for no permission to read it.
+
+It's an `afterUser` injection because a client can keep one in the history where it was placed (Connectome does,
+storing a new line only when it has changed), so nothing earlier moves. That matters on models that bind their
+reasoning to everything before it, such as Claude Opus 5.5 and Claude Fable 5.2: a line placed afresh at each turn
+would cost the replies after its old place their thinking, and rewrite the prompt cache from there. The price is a
+short line in the history each time where the avatar is, who's near, or the unread count changes.
 
 **Delivery.** Events go one at a time, in order. The server waits up to 30 seconds for the client to take each,
 then goes on, writing a line on its stderr, as it does for any the client refuses. They're read from the same
