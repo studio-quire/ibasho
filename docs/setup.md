@@ -212,6 +212,12 @@ Expect it to look like any viewer in Task Manager: GPU use like any Second Life 
 helper processes (the built-in browser) taking their share of RAM. The viewer's log is
 `%APPDATA%\Ibasho\logs\SecondLife.log`; Ibasho's own logs are in `%USERPROFILE%\Ibasho\data\state\`.
 
+If the viewer logs out with "This region may be experiencing trouble", or what the agent says stops reaching
+people, the link to the region is failing somewhere. `look` says which part while it happens: the region gone
+silent (and whether its neighbours and the grid's login server still answer, which tells this machine's internet
+from the region), what the viewer sends not reaching it, or only the region's event queue, which carries
+teleports, region crossings and group chat. `check` lists the counts behind it (viewers from 0.2.6).
+
 ## 7. Connecting the agent
 
 The agent keeps what it already has: its harness, its memory, its way of running. From Ibasho it takes the avatar:

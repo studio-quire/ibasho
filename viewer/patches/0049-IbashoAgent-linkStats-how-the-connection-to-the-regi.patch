@@ -1,0 +1,412 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: "Claude Opus 5.5" <noreply@anthropic.com>
+Date: Thu, 17 Dec 2026 22:14:24 +0000
+Subject: [PATCH 49/50] IbashoAgent linkStats: how the connection to the region
+ fares (UDP and event queue, my region and its neighbours)
+
+A region talks to the viewer two ways: its UDP circuit (movement, objects, chat and IMs both ways, a ping each
+way every 5 s) and its event queue, an HTTP request the region holds open until it has something to send
+(teleports, region crossings, group chat). The viewer logs out with "This region may be experiencing trouble"
+when the circuit has had no ping answered for 100 s, or the event queue has failed 16 times in a row; until then
+nothing outside the viewer's log showed which was failing. Now linkStats gives, for my region and each neighbour:
+udp {quiet_s since anything came, ping_answered_s, ping_ms, unacked, packets in, out and lost, unacknowledged:
+reliable messages that ran out of retries, by name}, and event_queue {state, answers, failures, in_a_row, the
+last failure with how long the request was out, waits_left_s before the viewer gives up}. The pings answered and
+the messages never acknowledged are kept in llcircuit.cpp, where they happen, without touching llmessage's
+headers; the event poll reports each answer and failure (lleventpoll.cpp).
+
+Asked for by Tessel after an agent behind a proxy lost his event queue (each request cut off with nothing
+returned) and was logged out after about 10 minutes, with nothing to say which part had failed.
+---
+ indra/llmessage/llcircuit.cpp  |  28 ++++++
+ indra/newview/ibashoagent.cpp  |   8 ++
+ indra/newview/ibashohooks.h    |  16 ++++
+ indra/newview/ibashoserver.cpp | 168 ++++++++++++++++++++++++++++++++-
+ indra/newview/lleventpoll.cpp  |  21 +++++
+ 5 files changed, 239 insertions(+), 2 deletions(-)
+
+diff --git a/indra/llmessage/llcircuit.cpp b/indra/llmessage/llcircuit.cpp
+index eaee7b0..bb1583f 100644
+--- a/indra/llmessage/llcircuit.cpp
++++ b/indra/llmessage/llcircuit.cpp
+@@ -22,6 +22,9 @@
+  *
+  * Linden Research, Inc., 945 Battery Street, San Francisco, CA  94111  USA
+  * $/LicenseInfo$
++ *
++ * Modified for Ibasho (2026-12-17): when each circuit's ping was last answered, and the reliable messages that
++ * ran out of retries by name, kept for IbashoAgent linkStats. Changes are marked "Ibasho".
+  */
+ 
+ #include "linden_common.h"
+@@ -64,6 +67,28 @@ const F32Seconds TARGET_PERIOD_LENGTH(5.f);
+ const F32Seconds LL_DUPLICATE_SUPPRESSION_TIMEOUT(60.f); //this can be long, as time-based cleanup is
+                                                     // only done when wrapping packetids, now...
+ 
++// Ibasho: by each circuit's host (ip:port), the message time its ping was last answered, and the reliable messages
++// that ran out of retries without an acknowledgement, by name. Read by IbashoAgent linkStats, on the main thread
++// like the rest of the message system; newview's ibashohooks.h declares them again, so llmessage's headers stay
++// as they were.
++namespace ibasho
++{
++    std::map<std::string, F64>& pingsAnswered();
++    std::map<std::string, std::map<std::string, S32>>& unacknowledgedSends();
++
++    std::map<std::string, F64>& pingsAnswered()
++    {
++        static std::map<std::string, F64> answered;
++        return answered;
++    }
++
++    std::map<std::string, std::map<std::string, S32>>& unacknowledgedSends()
++    {
++        static std::map<std::string, std::map<std::string, S32>> sends;
++        return sends;
++    }
++}
++
+ LLCircuitData::LLCircuitData(const LLHost &host, TPACKETID in_id,
+                              const F32Seconds circuit_heartbeat_interval, const F32Seconds circuit_timeout)
+ :   mHost (host),
+@@ -394,6 +419,8 @@ S32 LLCircuitData::resendUnackedPackets(const F64Seconds now)
+             //  LL_INFOS() << "Packet name " << packetp->mMessageName << LL_ENDL;
+             //}
+             gMessageSystem->mFailedResendPackets++;
++            ibasho::unacknowledgedSends()[mHost.getIPandPort()]
++                [packetp->mMessageName ? packetp->mMessageName : "unnamed"]++; // Ibasho: for linkStats
+ 
+             if(gMessageSystem->mVerboseLog)
+             {
+@@ -1275,6 +1302,7 @@ void LLCircuitData::pingTimerStop(const U8 ping_id)
+         mt_secs = LLMessageSystem::getMessageTimeSeconds(true);
+     }
+     mLastPingReceivedTime = mt_secs;
++    ibasho::pingsAnswered()[mHost.getIPandPort()] = mt_secs.value(); // Ibasho: for linkStats
+ 
+     // If ping is longer than 1 second, we'll get sequence deltas in the ping.
+     // Approximate by assuming each ping counts for 1 second (slightly low, probably)
+diff --git a/indra/newview/ibashoagent.cpp b/indra/newview/ibashoagent.cpp
+index b93ae1b..860aa9c 100644
+--- a/indra/newview/ibashoagent.cpp
++++ b/indra/newview/ibashoagent.cpp
+@@ -1308,6 +1308,14 @@ public:
+             "[\"missing_count\"], the textures given up on, with [\"missing_by_host\"] {count, reasons}. Map tiles\n"
+             "aren't counted.",
+             [](const LLSD& data) { Response response(ibasho::textureStats(data), data); });
++        add("linkStats",
++            "How the connection to my region and its neighbours fares, empty when not in world. [\"region\"] and each of\n"
++            "[\"neighbours\"]: {name, host, udp: {circuit, quiet_s (since anything came from it), ping_answered_s,\n"
++            "gives_up_s (with no ping answered), ping_ms, unacked, unacked_bytes, packets_in, packets_out, packets_lost,\n"
++            "unacknowledged: {message: n} (reliable messages that ran out of retries)}, event_queue: {state (polling,\n"
++            "ended, gave_up, none), answers, failures, in_a_row, last_answer_s, last_failure, last_failure_s,\n"
++            "last_failure_held_s, give_up_at, waits_left_s}}; [\"resent\"], reliable messages sent again, all regions.",
++            [](const LLSD& data) { Response response(ibasho::linkStats(data), data); });
+         add("getHidden",
+             "Avatar hiding state: {mode, ids, except, in_snapshots, hidden_now: [avatar ids hidden at the\n"
+             "moment], shown_now: [the other avatars the viewer knows of, not me]}.",
+diff --git a/indra/newview/ibashohooks.h b/indra/newview/ibashohooks.h
+index c09564d..134189a 100644
+--- a/indra/newview/ibashohooks.h
++++ b/indra/newview/ibashohooks.h
+@@ -122,6 +122,22 @@ namespace ibasho
+     // The host of a URL, or "" ([scheme://][user@]host[:port][/...]); the host of the region's asset service.
+     std::string urlHost(const std::string& url);
+     std::string regionAssetHost();
++    // IbashoAgent linkStats: how the connection to my region and its neighbours fares, UDP and event queue.
++    LLSD linkStats(const LLSD& data);
++    // For linkStats, from lleventpoll.cpp: each event poll's start, answers (events, or none in the time the region
++    // holds a request), failures and end, by the region's host (ip:port). `poll` tells a region's polls apart, so
++    // a stopped one finishing late doesn't count against the next. A failure is the in_a_row'th of give_up_at, the
++    // request having been out held_s, with waits_left_s of retry waits still ahead before the viewer gives up.
++    void noteEventPollStart(const std::string& region_host, S32 poll);
++    void noteEventPollAnswer(const std::string& region_host, S32 poll);
++    void noteEventPollFailure(const std::string& region_host, S32 poll, const std::string& failure, F64 held_s,
++                              S32 in_a_row, S32 give_up_at, F32 waits_left_s);
++    void noteEventPollEnd(const std::string& region_host, S32 poll, bool gave_up);
++    // Kept in llmessage's llcircuit.cpp (declared there too, so llmessage's headers stay as they were), by circuit
++    // host (ip:port): the message time each circuit's ping was last answered, and the reliable messages that ran
++    // out of retries without an acknowledgement, by name.
++    std::map<std::string, F64>& pingsAnswered();
++    std::map<std::string, std::map<std::string, S32>>& unacknowledgedSends();
+ }
+ 
+ #endif
+diff --git a/indra/newview/ibashoserver.cpp b/indra/newview/ibashoserver.cpp
+index ff3745e..d5eca32 100644
+--- a/indra/newview/ibashoserver.cpp
++++ b/indra/newview/ibashoserver.cpp
+@@ -4,8 +4,9 @@
+  *         with a lower one while no LEAP plugin is asking anything, no web browser plugin, a
+  *         texture budget that holds (avatar bakes held to 512 within it), and memory given back to the
+  *         system now and then. Each is a setting, off by default; Ibasho's tools set them. And where
+- *         texture memory goes, and whether textures arrive at all (IbashoAgent textureStats).
+- *         Written by Claude Opus 5.5, 2026-11-02, 2026-11-03 and 2026-12-15.
++ *         texture memory goes, and whether textures arrive at all (IbashoAgent textureStats); and how the
++ *         connection to the region fares (IbashoAgent linkStats).
++ *         Written by Claude Opus 5.5, 2026-11-02, 2026-11-03, 2026-12-15 and 2026-12-17.
+  *
+  * $LicenseInfo:firstyear=2026&license=viewerlgpl$
+  * Ibasho viewer source code: an addition to the Second Life Viewer Source Code
+@@ -31,6 +32,7 @@
+ #include "ibashohooks.h"
+ 
+ #include "llagent.h"
++#include "llcircuit.h"
+ #include "llface.h"
+ #include "llimagegl.h"
+ #include "llleap.h"
+@@ -42,6 +44,8 @@
+ #include "llviewerregion.h"
+ #include "llviewertexture.h"
+ #include "llviewertexturelist.h"
++#include "llworld.h"
++#include "message.h"
+ 
+ #include <mutex>
+ 
+@@ -344,4 +348,164 @@ LLSD textureStats(const LLSD& data)
+     return out;
+ }
+ 
++// How the connection to the region fares. A region talks to the viewer two ways: its UDP circuit (movement,
++// objects, chat and IMs both ways, and a ping each way every 5 s) and its event queue, an HTTP request the region
++// holds open until it has something to send (teleports, region crossings, group chat, land). The viewer gives up on
++// my region, and logs out with "This region may be experiencing trouble", when its circuit has had no ping answered
++// for 100 s (llstartup.cpp's circuit_timeout) or its event queue fails 16 times in a row (lleventpoll.cpp). Neither
++// was visible from outside: so each circuit's silence and its last answered ping, the reliable messages it never
++// acknowledged, and each event queue's failures in a row with the last one, for my region and its neighbours.
++namespace
++{
++constexpr F64 CIRCUIT_TIMEOUT = 100.;   // llstartup.cpp
++
++struct Poll
++{
++    S32 poll = 0, answers = 0, failures = 0, in_a_row = 0, give_up_at = 0;
++    std::string last_failure;
++    F64 last_failure_at = -1., last_failure_held = 0., last_answer_at = -1.;
++    F32 waits_left = 0.f;
++    bool ended = false, gave_up = false;
++};
++// The event poll's coroutines report from the main thread as far as can be seen, but they hand their work to the
++// main loop's queue as if they might not, so this is guarded anyway.
++std::mutex sPollMutex;
++std::map<std::string, Poll> sPolls;
++
++LLSD regionLink(LLViewerRegion* region, F64 now, F64 message_now)
++{
++    const LLHost& host = region->getHost();
++    std::string key = host.getIPandPort();
++    LLSD out;
++    out["name"] = region->getName();
++    out["host"] = key;
++
++    LLSD udp;
++    LLCircuitData* circuit = gMessageSystem->mCircuitInfo.findCircuit(host);
++    udp["circuit"] = circuit != nullptr;
++    if (circuit)
++    {
++        // A circuit's clock starts when it's made: before its first packet or answered ping, count from then.
++        F64 age = circuit->getAgeInSeconds();
++        F64 last_in = circuit->getLastPacketInTime().value();
++        udp["quiet_s"] = last_in > 0. ? llmin(message_now - last_in, age) : age;
++        auto answered = pingsAnswered().find(key);
++        udp["ping_answered_s"] = answered == pingsAnswered().end() ? age : llmin(message_now - answered->second, age);
++        udp["gives_up_s"] = CIRCUIT_TIMEOUT;
++        udp["ping_ms"] = (S32)circuit->getPingDelay().value();
++        udp["unacked"] = circuit->getUnackedPacketCount();
++        udp["unacked_bytes"] = circuit->getUnackedPacketBytes();
++        udp["packets_in"] = (S32)circuit->getPacketsIn();
++        udp["packets_out"] = (S32)circuit->getPacketsOut();
++        udp["packets_lost"] = (S32)circuit->getPacketsLost();
++    }
++    LLSD unacknowledged = LLSD::emptyMap();
++    auto sends = unacknowledgedSends().find(key);
++    if (sends != unacknowledgedSends().end())
++    {
++        for (const auto& [name, n] : sends->second)
++            unacknowledged[name] = n;
++    }
++    udp["unacknowledged"] = unacknowledged;
++    out["udp"] = udp;
++
++    LLSD queue;
++    std::lock_guard<std::mutex> lock(sPollMutex);
++    auto it = sPolls.find(key);
++    if (it == sPolls.end())
++    {
++        queue["state"] = "none";
++    }
++    else
++    {
++        const Poll& p = it->second;
++        queue["state"] = p.gave_up ? "gave_up" : p.ended ? "ended" : "polling";
++        queue["answers"] = p.answers;
++        queue["failures"] = p.failures;
++        queue["in_a_row"] = p.in_a_row;
++        if (p.last_answer_at >= 0.)
++            queue["last_answer_s"] = now - p.last_answer_at;
++        if (p.last_failure_at >= 0.)
++        {
++            queue["last_failure"] = p.last_failure;
++            queue["last_failure_s"] = now - p.last_failure_at;
++            queue["last_failure_held_s"] = p.last_failure_held;
++        }
++        if (p.in_a_row)
++        {
++            queue["give_up_at"] = p.give_up_at;
++            queue["waits_left_s"] = p.waits_left;
++        }
++    }
++    out["event_queue"] = queue;
++    return out;
++}
++}
++
++void noteEventPollStart(const std::string& region_host, S32 poll)
++{
++    std::lock_guard<std::mutex> lock(sPollMutex);
++    Poll& p = sPolls[region_host];
++    p.poll = poll;
++    p.in_a_row = 0;
++    p.ended = p.gave_up = false;
++}
++
++void noteEventPollAnswer(const std::string& region_host, S32 poll)
++{
++    std::lock_guard<std::mutex> lock(sPollMutex);
++    Poll& p = sPolls[region_host];
++    if (p.poll != poll)
++        return;
++    p.answers++;
++    p.in_a_row = 0;
++    p.last_answer_at = LLTimer::getElapsedSeconds();
++}
++
++void noteEventPollFailure(const std::string& region_host, S32 poll, const std::string& failure, F64 held_s,
++                          S32 in_a_row, S32 give_up_at, F32 waits_left_s)
++{
++    std::lock_guard<std::mutex> lock(sPollMutex);
++    Poll& p = sPolls[region_host];
++    if (p.poll != poll)
++        return;
++    p.failures++;
++    p.in_a_row = in_a_row;
++    p.give_up_at = give_up_at;
++    p.waits_left = waits_left_s;
++    p.last_failure = failure;
++    p.last_failure_held = held_s;
++    p.last_failure_at = LLTimer::getElapsedSeconds();
++}
++
++void noteEventPollEnd(const std::string& region_host, S32 poll, bool gave_up)
++{
++    std::lock_guard<std::mutex> lock(sPollMutex);
++    Poll& p = sPolls[region_host];
++    if (p.poll != poll)
++        return;
++    p.ended = true;
++    p.gave_up = gave_up;
++}
++
++LLSD linkStats(const LLSD&)
++{
++    LLSD out;
++    LLViewerRegion* here = gAgent.getRegion();
++    if (!here || !gMessageSystem)
++        return out;
++    F64 now = LLTimer::getElapsedSeconds();
++    F64 message_now = LLMessageSystem::getMessageTimeSeconds().value();
++    out["region"] = regionLink(here, now, message_now);
++    LLSD neighbours = LLSD::emptyArray();
++    for (LLViewerRegion* region : LLWorld::getInstance()->getRegionList())
++    {
++        if (region != here)
++            neighbours.append(regionLink(region, now, message_now));
++    }
++    out["neighbours"] = neighbours;
++    out["resent"] = (S32)gMessageSystem->mResentPackets;
++    return out;
++}
++
+ }
+diff --git a/indra/newview/lleventpoll.cpp b/indra/newview/lleventpoll.cpp
+index 836ff63..920987b 100644
+--- a/indra/newview/lleventpoll.cpp
++++ b/indra/newview/lleventpoll.cpp
+@@ -22,6 +22,9 @@
+  *
+  * Linden Research, Inc., 945 Battery Street, San Francisco, CA  94111  USA
+  * $/LicenseInfo$
++ *
++ * Modified for Ibasho (2026-12-17): each poll's answers and failures counted by region for IbashoAgent
++ * linkStats, with the retry waits left before the viewer gives up. Changes are marked "Ibasho".
+  */
+ 
+ #include "llviewerprecompiledheaders.h"
+@@ -39,6 +42,7 @@
+ #include "lleventcoro.h"
+ #include "llcorehttputil.h"
+ #include "lleventfilter.h"
++#include "ibashohooks.h" // Ibasho
+ 
+ namespace LLEventPolling
+ {
+@@ -156,6 +160,8 @@ namespace Details
+         LL_DEBUGS("LLEventPollImpl") << " <" << counter << "> entering coroutine." << LL_ENDL;
+ 
+         mAdapter = httpAdapter;
++        ibasho::noteEventPollStart(mSenderIp, counter); // Ibasho: counted for linkStats
++        bool gave_up = false; // Ibasho
+ 
+         // This is a loop with its own waitToRetry implementation,
+         // so disable retries.
+@@ -224,6 +230,7 @@ namespace Details
+                         // - RFC - standard 502 - 504 http status codes
+                         LL_DEBUGS("LLEventPollImpl") << "No events, from: " << mSenderIp <<" status: " << (S32)status.getStatus() << LL_ENDL;
+                         errorCount = 0;
++                        ibasho::noteEventPollAnswer(mSenderIp, counter); // Ibasho
+                         continue;
+                     }
+                 }
+@@ -247,6 +254,17 @@ namespace Details
+                         << status.toTerseString() << ": '" << httpResults["message"] << "'" << LL_ENDL;
+                 }
+ 
++                // Ibasho: the failure counted for linkStats, with how long the request was out and the retry waits
++                // still ahead before the viewer gives up (this one's included)
++                F32 waits_left = 0.f;
++                for (S32 k = errorCount; k < MAX_EVENT_POLL_ERRORS; ++k)
++                {
++                    waits_left += EVENT_POLL_ERROR_RETRY_SECONDS + k * EVENT_POLL_ERROR_RETRY_SECONDS_INC;
++                }
++                ibasho::noteEventPollFailure(mSenderIp, counter, status.toTerseString() + " " + status.toString(),
++                                             message_time.getElapsedTimeF64().value(), errorCount + 1,
++                                             MAX_EVENT_POLL_ERRORS + 1, waits_left);
++
+                 if (errorCount < MAX_EVENT_POLL_ERRORS)
+                 {   // An unanticipated error has been received from our poll
+                     // request. Calculate a timeout and wait for it to expire(sleep)
+@@ -275,6 +293,7 @@ namespace Details
+                     // They are essentially disconnected from the region even though some things may still work.
+                     // Since things won't get better until they relog we force a disconnect now.
+                     mDone = true;
++                    gave_up = true; // Ibasho
+ 
+                     // *NOTE:Mani - The following condition check to see if this failing event poll
+                     // is attached to the Agent's main region. If so we disconnect the viewer.
+@@ -294,6 +313,7 @@ namespace Details
+             }
+ 
+             errorCount = 0;
++            ibasho::noteEventPollAnswer(mSenderIp, counter); // Ibasho
+ 
+             if (!result.isMap() ||
+                 !result.has("events") ||
+@@ -380,6 +400,7 @@ namespace Details
+                 }
+             }
+         }
++        ibasho::noteEventPollEnd(mSenderIp, counter, gave_up); // Ibasho
+         LL_DEBUGS("LLEventPollImpl") << " <" << counter << "> Leaving coroutine." << LL_ENDL;
+     }
+ 

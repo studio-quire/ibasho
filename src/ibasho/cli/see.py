@@ -14,7 +14,7 @@ from ..api import ApiError
 from .common import (Ctx, Fail, clock, fmt_event, fmt_obj, fmt_person, is_uuid, name_of, names, need_ibasho, out_json,
                      position, resolve, rid, rounded, short)
 from .hear import Quiet, collapse_repeats, notable, unread_line
-from . import textures
+from . import link, textures
 
 OBJ_COLOR, AV_COLOR, ME_COLOR = (230, 230, 120), (0, 255, 255), (255, 60, 60)
 # `sky`: the viewer's World > Environment menu function, and its parameter for each (midday is "noon" there)
@@ -607,6 +607,8 @@ def look(ctx: Ctx, a):
         if line := unread_line(ctx):
             print(line)
         if line := textures.news_line(ctx):
+            print(line)
+        if line := link.news_line(ctx):
             print(line)
     else:
         for p in api.cmd("LLAgent", "getNearbyAvatarsList", {"dist": 64}).get("result", []):

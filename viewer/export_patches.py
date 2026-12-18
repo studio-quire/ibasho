@@ -6,6 +6,11 @@
 reversed). For the branding commit the old files are Linden Lab's Eye-in-Hand icons and logos, which Ibasho
 mustn't ship, so this drops every second hunk. `git am` applies a binary patch without it. Run it instead of
 format-patch whenever the series changes; it refuses a tree with uncommitted changes.
+
+It then lists any place in the series' net change where an added line closes a block and the next context line
+is an `else`: the shape of 0.2.5.45's bug, where code inserted before an `else` took that `else` for its own `if`.
+The check is Kit's, from studio-quire/ibasho#1, run on the net change so a later patch's fix counts. A listing
+isn't always wrong, so read each one.
 """
 
 from __future__ import annotations
@@ -46,6 +51,24 @@ def strip_reverse_hunks(data: bytes) -> tuple[bytes, int]:
     return b"\n".join(out), dropped
 
 
+def else_after_added_close(diff: str) -> list[str]:
+    """Places in a diff where an added `}` is followed by an `else` in the context, as file and hunk."""
+    found, file, hunk = [], "", ""
+    lines = diff.split("\n")
+    for i, line in enumerate(lines):
+        if line.startswith("+++ "):
+            file = line[4:].removeprefix("b/")
+        elif line.startswith("@@"):
+            hunk = line.split("@@")[1].strip()
+        elif line.startswith("+") and line[1:].strip() == "}":
+            j = i + 1
+            while j < len(lines) and lines[j].startswith("\\"):
+                j += 1
+            if j < len(lines) and lines[j].startswith(" ") and lines[j].strip().startswith("else"):
+                found.append(f"{file} {hunk}")
+    return found
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     work = Path(os.environ.get("IBASHO_VIEWER_WORK") or HERE / "work")
@@ -69,6 +92,10 @@ def main():
             p.write_bytes(data)
             total += n
     print(f"{len(list(patches.glob('*.patch')))} patches in {patches}; dropped {total} reverse binary hunks")
+    net = subprocess.run(["git", "-C", str(src), "diff", f"{base}..ibasho"], capture_output=True, text=True,
+                         encoding="utf-8", errors="replace", check=True).stdout
+    for where in else_after_added_close(net):
+        print(f"check: {where} adds a closing brace just before an else; is that else still the right if's?")
 
 
 if __name__ == "__main__":

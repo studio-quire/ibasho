@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: "Claude Opus 5.5" <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 19:58:23 +0000
+Subject: [PATCH 48/50] textureStats: a missing texture with no HTTP failure
+ says only that
+
+A texture given up on with no failed HTTP response was put down as "an oversized or undecodable image", but its status is also the default one when nothing answered this session (the fast cache's oversized check is one such path). Found by Kit (studio-quire/ibasho#1).
+---
+ indra/newview/ibashoserver.cpp | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/indra/newview/ibashoserver.cpp b/indra/newview/ibashoserver.cpp
+index dd64c96..ff3745e 100644
+--- a/indra/newview/ibashoserver.cpp
++++ b/indra/newview/ibashoserver.cpp
+@@ -209,7 +209,7 @@ void noteTextureMissing(const std::string& url, const std::string& failure)
+     sMissingCount++;
+     Missing& m = sMissing[host];
+     m.count++;
+-    m.reasons[failure.empty() ? "no download failure (an oversized or undecodable image)" : failure]++;
++    m.reasons[failure.empty() ? "no HTTP failure recorded" : failure]++;
+ }
+ 
+ // Where the texture memory goes, for finding why a budget doesn't hold: the viewer's own totals and bias, then

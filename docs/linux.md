@@ -105,6 +105,14 @@ arriving. They don't come over the region's connection but by HTTP from asset ho
 firewall that lets the region through can still refuse them. `ibasho check`, run with the avatar in world, lists
 the viewer's downloads by host, and `look` says when none from a host has come back (viewers from 0.2.5).
 
+Likewise if the viewer logs out with "This region may be experiencing trouble" after some minutes, or what the
+agent says stops reaching people. A region talks to the viewer two ways: UDP, for movement, chat and IMs, and its
+event queue, an HTTPS request to the region's host (port 12043 on Second Life) that the region holds open for 20
+to 30 seconds until it has something to send; teleports, region crossings and group chat come only that way. A
+proxy that closes long-held requests breaks the event queue while everything else works, and the viewer gives up
+after 16 failures in a row. `look` says which part is failing while it happens, and `check` lists both for the
+region and its neighbours (viewers from 0.2.6).
+
 ## Hearing
 
 Off by default, and the person's decision ([hearing.md](hearing.md) first, for what it hears and the consent

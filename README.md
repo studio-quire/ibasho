@@ -117,7 +117,9 @@ Ibasho's viewer does several things a normal viewer doesn't:
   `places` reads Second Life's public place search, search.secondlife.com, as a visitor who isn't logged in:
   what goes out is the same words and filters, with no account, name or login, and it shows General places only.
   `ibasho walk --region`, with a viewer that can't look regions up itself, asks Linden Lab's map service where
-  the region is. The [privacy policy](docs/privacy.md) lists everything that leaves the machine.
+  the region is. `check`, and `look` while the region has gone silent, ask the grid's login server whether it
+  answers, at most once a minute, sending nothing of the account. The [privacy policy](docs/privacy.md) lists
+  everything that leaves the machine.
 - **Content:** Ibasho adds no content of its own. The viewer shows whatever the grid shows, up to the maturity
   rating set in the config: Moderate by default, never above what the person sets.
 

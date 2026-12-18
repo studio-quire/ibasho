@@ -73,9 +73,9 @@ names, for a container build made for some machine). `.github/workflows/viewer-l
 
 ### Version
 
-Ibasho numbers its releases itself: `indra/newview/VIEWER_VERSION.txt` holds MAJOR.MINOR.PATCH (`0.2.5`), and
+Ibasho numbers its releases itself: `indra/newview/VIEWER_VERSION.txt` holds MAJOR.MINOR.PATCH (`0.2.6`), and
 `configure.sh` sets the fourth part, the build number, to the number of commits in the Ibasho series on top
-of `BASE` (25 for the first release, `0.1.0.25`; 35 for `0.2.0.35`; 39 for `0.2.1.39`; 41 for `0.2.3.41`; 43 for `0.2.4.43`; 45 for `0.2.5.45`; 47 for `0.2.5.47`, a fix to 0.2.5). Every change to the series, published or local, gives a
+of `BASE` (25 for the first release, `0.1.0.25`; 35 for `0.2.0.35`; 39 for `0.2.1.39`; 41 for `0.2.3.41`; 43 for `0.2.4.43`; 45 for `0.2.5.45`; 47 for `0.2.5.47`, a fix to 0.2.5; 50 for `0.2.6.50`). Every change to the series, published or local, gives a
 different version, and the channel name "Ibasho" tells it apart from any Linden Lab viewer. Linden Lab's own
 version of the base (26.4.0) is named in About. Re-run `configure.sh` before a release build so the number is
 current; `build.ps1` warns if the tree has moved on since.
@@ -392,6 +392,24 @@ Money, giving, attachments, offers, groups, places and people:
   `missing_count` is the textures the viewer gave up on and marked missing, by host with the failures'
   statuses. Map tiles aren't counted (missing ones are normal). A host with `ok` 0 and `failed` climbing is
   one this machine can't get textures from: the world draws grey.
+- `linkStats` -> `{region: LINK, neighbours: [LINK], resent}`, each LINK `{name, host, udp: {circuit, quiet_s,
+  ping_answered_s, gives_up_s, ping_ms, unacked, unacked_bytes, packets_in, packets_out, packets_lost,
+  unacknowledged: {MESSAGE: n}}, event_queue: {state, answers, failures, in_a_row, last_answer_s, last_failure,
+  last_failure_s, last_failure_held_s, give_up_at, waits_left_s}}`, or `{}` when not in a region (0.2.6 and
+  later): how the connection to my region, and to each neighbouring region the viewer is connected to, fares. A
+  region talks to the viewer two ways. Its UDP circuit carries movement, objects, local chat and IMs both ways,
+  and a ping each way every 5 seconds: `quiet_s` is the time since anything came from it, `ping_answered_s`
+  since it last answered a ping (both counted from the circuit's start if nothing has yet), `unacked` the
+  reliable messages sent and not yet acknowledged, and `unacknowledged` those that ran out of retries (each is
+  sent four times) by message name since the viewer started: `ChatFromViewer` is local chat and chat to
+  scripts, `ImprovedInstantMessage` IMs and offers. Its event queue is an HTTP request the region holds open
+  until it has something to send (teleports, region crossings and group chat come only that way): `state` is
+  `polling`, `ended` (stopped, as on leaving the region), `gave_up` or `none` (not started), `in_a_row` the
+  failures since the last answer, `last_failure` the status (`Easy_52 Server returned nothing (no headers, no
+  data)` is a connection closed with nothing returned), `last_failure_held_s` how long that request was out,
+  and `waits_left_s` the retry waits still ahead, the next included. The viewer logs out with "This region may
+  be experiencing trouble" when my region has answered no ping for `gives_up_s` (100), or its event queue
+  fails `give_up_at` (16) times in a row. `resent` counts the reliable messages sent again, all regions.
 
 Uploads and wearables:
 
@@ -545,11 +563,11 @@ read can't go out garbled.
 | `CMakeLists.txt` | the new files |
 | `llappviewer.cpp`, `llappviewer.h`, `llappviewerwin32.cpp`, `llfilesystem/lldir.cpp` | branding: the settings and cache folders, window class, single-instance mutex and splash text are Ibasho's own |
 | `llappviewer.cpp` | hook: no activation (`IbashoNoActivate`) set up before the splash screen |
-| `llappviewer.cpp` | the texture cache version is 10 (Linden Lab's is 9), so the first start after 0.2.5.45 clears the textures that release cached cut short |
+| `llappviewer.cpp` | the texture cache version is 10 (Linden Lab's is 9), so the first start after 0.2.5.45 clears the texture cache once, all of it: the entries that release got right go with the ones it cut short, which costs one fresh download of what the next session needs |
 | `llpanellogin.cpp`, `panel_login.xml` | the viewer's name and version on the login screen |
 | `strings.xml` (en; translations drop their overrides), `floater_about.xml` (likewise) | the app name "Ibasho"; About credits Linden Lab's viewer as the base, says who doesn't support it, drops the Havok, Kakadu and Siren14 lines |
 | `res/viewerRes.rc`, `viewer_manifest.py` | the executable `IbashoViewer.exe`, version resources, installer name |
-| `VIEWER_VERSION.txt` | `0.2.5` |
+| `VIEWER_VERSION.txt` | `0.2.6` |
 | `llversioninfo.cpp` | the Ibasho channel counts as a release channel (the menu bar's normal colour) |
 | `llappviewer.cpp`, `settings.xml`, `panel_preferences_setup.xml`, `notifications.xml` (en; translations drop their override), `viewer_manifest.py` | no update checks (Linden Lab's update service isn't asked), no release notes popping up, no update settings, a grid asking for a newer viewer doesn't point to Linden Lab's download; `build_data.json` names Ibasho and no update service |
 | `settings.xml` (`ReportBugURL`), `menu_viewer.xml`, `strings.xml` | Help > Report Bug opens Ibasho's issue tracker; Linden Lab's bug-reporting links gone; freeze and missing-file messages don't send people to Linden Lab's support |
@@ -559,6 +577,7 @@ read can't go out garbled.
 | `newview/CMakeLists.txt`, `viewer_manifest.py`, `licenses-linux.txt`, `linux_tools/ibasho-viewer.sh` | Linux: no LibVLC or example plugin; the package starts with `ibasho-viewer` and has `bin/ibasho-viewer-bin`, without Linden Lab's desktop integration; `licenses.txt` as on Windows, plus SDL3 |
 | `llcommon/llleap.cpp`, `llleap.h`, `llappviewer.cpp`, `llviewermedia.cpp`, `llviewerwindow.cpp`, `llviewertexture.cpp` | servers: when a LEAP plugin last asked something; the frame rate cap and its idle rate; no web plugin and no preloaded web floaters; the texture budget, and the size limits that hold within it, bakes included (`ibashoserver.cpp` holds the rest, gives freed memory back, and answers `textureStats`) |
 | `lltexturefetch.cpp`, `llviewertexture.cpp` | each texture download's outcome counted by the host it was asked of, and each texture given up on, for `textureStats`; the host in the viewer's warnings for both |
+| `llmessage/llcircuit.cpp`, `lleventpoll.cpp` | for `linkStats`: when each circuit's ping was last answered and the reliable messages that ran out of retries, by name (kept in `llcircuit.cpp`, without changing llmessage's headers); each event queue request's answer or failure, with the retry waits left |
 | `llappviewerlinux.cpp` | Linux: where the disks give no id (a container), the serial number Linden Lab sees comes from an id of the install's own (`install_id` in the settings folder, made at random once) rather than from nothing, which every such install would share |
 
 New files, all under the LGPL 2.1: `ibashohooks.h`, `ibashocommon.{h,cpp}`, `ibashoim.cpp`, `ibashoobjects.cpp`, `ibasholimits.cpp`,
@@ -615,6 +634,9 @@ New files, all under the LGPL 2.1: `ibashohooks.h`, `ibashocommon.{h,cpp}`, `iba
 | 45 | Version: Ibasho 0.2.5 |
 | 46 | Texture downloads: the partial-content check runs again (patch 44 had taken it away) |
 | 47 | Texture cache version 10: the cache 0.2.5.45 filled is cleared once |
+| 48 | textureStats: a missing texture with no HTTP failure says only that |
+| 49 | IbashoAgent linkStats: how the connection to the region fares (UDP and event queue, my region and its neighbours) |
+| 50 | Version: Ibasho 0.2.6 |
 
 ## License and trademarks
 

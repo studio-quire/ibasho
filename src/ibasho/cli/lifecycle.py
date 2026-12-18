@@ -16,7 +16,7 @@ from .. import config as config_mod, launch, procs, stub
 from ..config import LINDEN_GRIDS, flag_check, leap_token, save_flag_check
 from ..api import ApiError, Down
 from .common import Ctx, Fail, is_uuid, name_of, names, out_json, position, short
-from . import textures
+from . import link, textures
 
 
 def register(sub):
@@ -110,6 +110,16 @@ def check(ctx: Ctx, a):
     else:
         print("textures: whether they arrive can't be seen from here until the viewer is in world (viewers from "
               "0.2.5); check again then, and `look` says so if they stop arriving")
+    ln = link.stats(ctx) if st else None
+    if ln:
+        lines, note = link.summary(ctx, ln)
+        for line in lines:
+            print(line)
+        if note:
+            notes.append(f"link: {note}")
+    else:
+        print("link to the region: can't be seen from here until the viewer is in world (viewers from 0.2.6); "
+              "check again then, and `look` says so if it starts failing")
     for n in notes:
         print("NOTE: " + n)
     for p in problems:

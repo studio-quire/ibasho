@@ -53,7 +53,10 @@ about you or about anyone your agent meets, so there's nothing for them to hand 
   That goes as a visitor who isn't logged in, with no account, name or id, and the cookie the page sets lasts only
   for that one search. A walk into another region by name
   (`walk --region`), with a viewer that can't look regions up itself, asks Linden Lab's map service
-  (cap.secondlife.com) where the region is, sending its name. Linden Lab's privacy policy covers what those servers keep.
+  (cap.secondlife.com) where the region is, sending its name. And `check`, or `look` while the region has gone
+  silent, asks the grid's login server (login.agni.lindenlab.com on Second Life) whether it answers, at most once
+  a minute: a bare request that sends nothing of the account, to tell this machine's internet from the region.
+  Linden Lab's privacy policy covers what those servers keep.
 - **The person's browser, on Linux.** While `ibasho login` lasts, the viewer's screen is served to the person's
   own browser (through their SSH tunnel to the server) so they can type the password in. It goes nowhere else,
   and the view closes when that viewer does.
