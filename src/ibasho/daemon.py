@@ -59,6 +59,10 @@ NOT_TRANSCRIPTS = {"chat.txt", "teleport_history.txt"}
 MESSAGE_REFUSALS = {"chat line", "IM"}   # `refused` events from the viewer's own daily message cap
 # The viewer drops an `LLChatBar sendChat` that comes within a second of the previous one, without a word.
 CHAT_GAP_S = 1.2
+# How long the viewer may take over each step of being linked up. It answers nothing while it's stuck in one long frame
+# (starting on a slow machine, arriving somewhere heavy), and a link given up on halfway stays deaf until a relog.
+SETUP_TIMEOUT_S = 60
+SHUTDOWN_S = 2   # for requests still running when the daemon stops: long waits on /events, mostly
 # The viewer pairs new objects with create requests in the order they arrive, which the region doesn't keep: requests
 # made together got each other's shape and colour on Second Life (2026-11-03). One at a time, each waits for its object.
 CREATE_OPS = {("IbashoBuild", "create"), ("IbashoBuild", "rez"), ("IbashoBuild", "duplicate")}
@@ -162,7 +166,7 @@ class Daemon:
                 log.warning("LEAP connection without our token; closed")
                 writer.close()
                 return
-            pid = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else None
+            pid = procs.past_launcher(int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else None)
             handshake = parse(await asyncio.wait_for(read_frame(reader), 10))
             peer = LeapPeer(reader, writer, handshake, self.on_viewer_event, pid)
         except (asyncio.TimeoutError, asyncio.IncompleteReadError, ConnectionError, LeapError, ValueError,
@@ -194,20 +198,20 @@ class Daemon:
         # Fixed listener names: after a daemon restart the viewer still holds the old registrations (the stub
         # kept its connection to the viewer), so a re-listen is refused rather than doubling every event.
         for pump in list(EARLY_PUMPS) + [NOTIFY_PUMP]:
-            await peer.listen(pump, f"ibasho_{pump}")
+            await peer.listen(pump, f"ibasho_{pump}", SETUP_TIMEOUT_S)
             self.listening.add(pump)
         await peer.send("LLNotifications", {"op": "forward", "channel": "Visible", "pump": NOTIFY_PUMP,
                                             "forward": True})
         for key, value in FORCED_SETTINGS:
             await peer.send("LLViewerControl", {"op": "set", "group": "Global", "key": key, "value": value})
-        apis = await peer.command("getAPIs")
+        apis = await peer.command("getAPIs", SETUP_TIMEOUT_S)
         self.ibasho = "IbashoAgent" in apis
         self.ops = {}
         if self.ibasho:
             for api in IBASHO_APIS:
-                info = await peer.command("getAPI", api=api)
+                info = await peer.command("getAPI", SETUP_TIMEOUT_S, api=api)
                 self.ops[api] = sorted(str(o.get("name")) for o in info.get("ops") or [] if isinstance(o, dict))
-            await peer.listen(EVENTS_PUMP, f"ibasho_{EVENTS_PUMP}")
+            await peer.listen(EVENTS_PUMP, f"ibasho_{EVENTS_PUMP}", SETUP_TIMEOUT_S)
             self.listening.add(EVENTS_PUMP)
             for key, value in (("IbashoMaxPayment", self.cfg.caps.max_payment),
                                ("IbashoMaxSessionSpend", max(1, self.cfg.caps.max_session_spend)),
@@ -776,7 +780,7 @@ async def serve(cfg: Config, started: asyncio.Future | None = None):
     except OSError as e:
         raise SystemExit(f"can't bind ports {cfg.leap_port}/{cfg.http_port} ({e}); is a daemon already running?")
     leap_server = await asyncio.start_server(d.handle_leap, sock=leap_sock, limit=64 * 1024 * 1024)
-    runner = web.AppRunner(make_app(d), access_log=None)
+    runner = web.AppRunner(make_app(d), access_log=None, shutdown_timeout=SHUTDOWN_S)
     await runner.setup()
     await web.SockSite(runner, http_sock).start()
     procs.write_pid(cfg.state_dir / "daemon.pid", os.getpid())

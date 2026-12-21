@@ -19,6 +19,8 @@ from pathlib import Path
 
 import psutil
 
+from .config import inside
+
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 CREATE_NO_WINDOW = 0x08000000
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000
@@ -34,7 +36,7 @@ def from_file(path: Path) -> int | None:
     try:
         f = Path(path)
         pid = int(f.read_text().split()[0])
-        return pid if psutil.Process(pid).create_time() <= f.stat().st_mtime + 1 else None
+        return pid if alive(pid) and psutil.Process(pid).create_time() <= f.stat().st_mtime + 1 else None
     except (OSError, ValueError, IndexError, psutil.Error):
         return None
 
@@ -124,7 +126,28 @@ def spawn(args: list[str] | str, log: Path, cwd: Path | None = None, env: dict |
 
 
 def alive(pid: int | None) -> bool:
-    return bool(pid) and psutil.pid_exists(pid)
+    """Running, and not a zombie: on Linux a process that has ended keeps its pid until its parent collects it, which
+    `ibasho mcp`, having started the viewer and the daemon through its `up` tool, doesn't do."""
+    if not pid or not psutil.pid_exists(pid):
+        return False
+    try:
+        return sys.platform == "win32" or psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+    except psutil.Error:
+        return False
+
+
+def past_launcher(pid: int | None) -> int | None:
+    """The process that started our Python, given our Python's parent. On Windows a virtual environment's python.exe
+    is a small launcher that runs the real one as its child, so there the parent is the launcher, and what started
+    it is one further up."""
+    if pid and sys.platform == "win32" and sys.prefix != sys.base_prefix:
+        try:
+            p = psutil.Process(pid)
+            if inside(p.exe(), sys.prefix) and (started_by := p.parent()):
+                return started_by.pid
+        except psutil.Error:
+            pass
+    return pid
 
 
 def env_with(**kw) -> dict:

@@ -12,12 +12,14 @@ import asyncio
 import collections
 import datetime as dt
 import json
+import logging
 import os
 import re
 import time
 from pathlib import Path
 from typing import Callable, Iterable
 
+log = logging.getLogger("ibasho.eventlog")
 FILE_RE = re.compile(r"^events-(\d{4}-\d{2}-\d{2})\.jsonl$")
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 # Names count only under these keys, at any depth (notifications nest theirs in substitutions and payloads).
@@ -75,12 +77,15 @@ class EventLog:
     def append(self, kind: str, data, t: float | None = None) -> dict:
         self.seq += 1
         ev = {"seq": self.seq, "t": round(t if t is not None else time.time(), 3), "kind": kind, "data": data}
-        with self._file_for(ev["t"]).open("a", encoding="utf-8") as f:
-            f.write(json.dumps(ev, ensure_ascii=False) + "\n")
-        self._seq_file.write_text(str(self.seq))
         self.recent.append(ev)
         self._changed.set()
         self._changed = asyncio.Event()
+        try:
+            with self._file_for(ev["t"]).open("a", encoding="utf-8") as f:
+                f.write(json.dumps(ev, ensure_ascii=False) + "\n")
+            self._seq_file.write_text(str(self.seq))
+        except OSError as e:   # a full disk, say: the agent still hears, from memory
+            log.warning("couldn't write event #%d to %s (%s)", self.seq, self.dir, e)
         return ev
 
     # ---- reading ----

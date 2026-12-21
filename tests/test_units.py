@@ -12,6 +12,7 @@ import time
 import pytest
 
 from ibasho import config as config_mod, geometry as geo, probe
+from ibasho.cli.common import mentions
 from ibasho.config import Caps
 from ibasho.eventlog import EventLog, involves
 from ibasho.leap import parse, read_frame, frame, encode
@@ -375,3 +376,25 @@ def test_probe_parsing_and_drops():
     assert probe._ground({"terrain": 15.0, "hit": None, "water": 20.0}) == 18.5
     assert probe._ground({"terrain": 12.0, "hit": 21.0, "water": 20.0}) == 21.0   # a dock over the water
     assert probe._ground({"terrain": 25.0, "hit": 23.0, "water": 20.0}) == 25.0   # a buried prim under a hill
+
+
+def test_my_name_is_noticed_in_scripts_without_spaces():
+    seen = mentions({"name_words": ["wren", "愛子"], "self": {"display_name": "Queen of 桜子"}})
+    for said in ("hi Wren", "ねえ愛子さん", "桜子です", "the queen's here"):
+        assert seen.search(said), said
+    for said in ("a cup of tea", "brewren", "子"):
+        assert not seen.search(said), said
+
+
+def test_config_saved_with_a_byte_order_mark_and_a_path_with_an_apostrophe(tmp_path):
+    path = tmp_path / "config.toml"
+    viewer = r"C:\Users\O'Neil\Ibasho\viewer\IbashoViewer.exe"
+    config_mod.write_template(path, "Jo Example", viewer=viewer)
+    path.write_text(path.read_text(encoding="utf-8"), encoding="utf-8-sig")   # as Windows PowerShell's Set-Content does
+    cfg = config_mod.load(path)
+    assert (cfg.name, cfg.viewer_path) == ("Jo Example", viewer)
+    config_mod.set_viewer_path(path, viewer + "2")
+    assert config_mod.load(path).viewer_path == viewer + "2"
+    path.write_text(path.read_text(encoding="utf-8"), encoding="utf-16")      # as its > does
+    with pytest.raises(config_mod.ConfigError, match="UTF-8"):
+        config_mod.load(path)

@@ -63,7 +63,8 @@ asks otherwise), `up` can take a few minutes, and a walk, a teleport or a script
 Many clients give up on a tool call after about a minute. While a tool runs, the server sends a progress
 notification every 10 seconds, and some clients keep waiting because of it. Where a client has a setting for it
 (Codex's `tool_timeout_sec`, Claude Code's `MCP_TOOL_TIMEOUT` environment variable, in milliseconds, Connectome's
-`requestTimeoutMs`), set it to a few minutes. If a call does time out, the action still finishes in the world; only its answer is lost.
+`requestTimeoutMs`), set it to a few minutes. If a call does time out, the action still finishes in the world; only its answer is lost
+(events a cancelled `wait_events` finds come with the next one).
 
 **How many tools.** There are 50 (49 while events are pushed to an MCPL client, which doesn't get `wait_events`),
 about 9,000 tokens of tool descriptions. Some clients limit how many tools they pass to the model across all

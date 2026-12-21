@@ -3,6 +3,8 @@ clients seeing the server as before."""
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 pytest.importorskip("mcp")
@@ -10,7 +12,7 @@ pytest.importorskip("mcp")
 from ibasho import mcpl  # noqa: E402
 from ibasho.cli.hear import Wake  # noqa: E402
 
-from mcpl_host import EVERYTHING, Host  # noqa: E402
+from mcpl_host import EVERYTHING, Host, wait_until  # noqa: E402
 
 
 def ev(kind, seq=7, **data):
@@ -272,3 +274,28 @@ def test_watch_says_when_a_lost_connection_is_back(world_connected):
     w.call(w.daemon.events.append, "daemon", {"msg": "viewer disconnected"})
     w.call(w.daemon.events.append, "daemon", {"msg": "in world"})
     assert lines(2) == ["IBASHO: viewer disconnected", "IBASHO: in world"]
+
+
+def test_a_wait_given_up_on_neither_blocks_nor_loses_events(world_connected):
+    w = world_connected
+    with Host(w.cfg.path, mcpl=False) as h:
+        h.start()
+        h.call_tool("wait_events", {"timeout": 1})
+        h.send({"jsonrpc": "2.0", "id": 901, "method": "tools/call",
+                "params": {"name": "wait_events", "arguments": {"timeout": 600}}})
+        time.sleep(1)
+        h.send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 901}})
+        time.sleep(0.5)
+        w.emit("IbashoEvents", {"event": "im", "dir": "in", "session_type": "p2p", "from": "ann.example",
+                                "from_id": "aaaaaaaa", "session_id": "s1", "message": "are you around?"})
+        assert "are you around?" in h.call_tool("wait_events", {"timeout": 20})
+        assert "nothing in" in h.call_tool("wait_events", {"timeout": 1})   # once
+
+
+def test_a_config_that_isnt_there_yet_doesnt_end_the_server(home):
+    """The container serves MCP before `ibasho init` has run, and a config can have a mistake in it for a while."""
+    with Host(home / "config.toml") as h:
+        h.start()
+        wait_until(lambda: any("no config" in line for line in h.stderr))
+        assert "no config" in h.call_tool("status")
+        assert sum("no config" in line for line in h.stderr) == 1

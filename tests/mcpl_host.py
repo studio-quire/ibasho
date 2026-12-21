@@ -13,6 +13,11 @@ import time
 EVERYTHING = ["tools", "pushEvents", "contextHooks.beforeInference.inject.afterUser"]
 
 
+# How long to wait for an answer: far longer than any takes, since it's only for a server that never will. A busy
+# disk can hold every file open on the machine for most of a minute (2026-12-21), the daemon's and the server's too.
+PATIENCE = 120
+
+
 class Host:
     def __init__(self, config_path, mcpl: bool = True):
         self.mcpl = mcpl
@@ -57,7 +62,7 @@ class Host:
             self.proc.stdin.write((json.dumps(msg) + "\n").encode())
             self.proc.stdin.flush()
 
-    def request(self, method: str, params: dict | None = None, timeout: float = 20) -> dict:
+    def request(self, method: str, params: dict | None = None, timeout: float = PATIENCE) -> dict:
         self.ids += 1
         rid = self.ids
         self.send({"jsonrpc": "2.0", "id": rid, "method": method, **({"params": params} if params is not None else {})})
@@ -101,7 +106,7 @@ class Host:
     def text(self, p: dict) -> str:
         return p["payload"]["content"][0]["text"]
 
-    def call_tool(self, name: str, args: dict | None = None, timeout: float = 30) -> str:
+    def call_tool(self, name: str, args: dict | None = None, timeout: float = PATIENCE) -> str:
         r = self.request("tools/call", {"name": name, "arguments": args or {}}, timeout)
         return "\n".join(c.get("text", "") for c in r["result"]["content"])
 

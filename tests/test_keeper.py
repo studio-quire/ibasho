@@ -538,3 +538,14 @@ def test_prompts_carry_no_orders():
     assert "the person who runs Ibasho for you" in text and "last session left" in text
     for word in ("must", "always", "never", "you should", "make sure"):
         assert word not in text.lower()
+
+
+def test_a_date_without_a_year_is_the_next_one(tmp_path):
+    after = dt.datetime(2026, 12, 21, 12, 0).astimezone()
+    assert parse_time("01-05 20:00", after=after).date() == dt.date(2027, 1, 5)
+    assert parse_time("12-24 20:00", after=after).date() == dt.date(2026, 12, 24)
+    assert parse_time("12-21 08:00", after=after).date() == dt.date(2026, 12, 21)   # today, though passed
+    start = parse_time("12-31 22:00", after=after)
+    assert parse_end("01-01 02:00", start).date() == dt.date(2027, 1, 1)
+    with pytest.raises(ValueError, match="passed"):
+        Store(tmp_path).add_booking(after - dt.timedelta(hours=3), after - dt.timedelta(hours=1), "gone", now=after)

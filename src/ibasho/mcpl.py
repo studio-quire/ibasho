@@ -651,9 +651,10 @@ class Bridge:
         import anyio
         from .cli.hear import Watcher, unread_line
 
-        watcher = None
+        watcher, trouble = None, None
         while True:
             if not self.pushing:
+                watcher = None   # `wait_events` reads them meanwhile: begin again where that got to
                 await self.changed.wait()
                 continue
             try:
@@ -665,12 +666,16 @@ class Bridge:
                     if unread:
                         await self.push(Wake(unread, t=time.time()), ctx, " IM" in unread.split(";")[0])
                 wakes = await anyio.to_thread.run_sync(watcher.poll_wakes, POLL_WAIT, abandon_on_cancel=True)
+                trouble = None
             except Down:
                 watcher = None    # not running yet, or started afresh: begin again from the cursor file
                 await anyio.sleep(5)
                 continue
-            except ApiError as e:
-                log.warning("events: %s", e)
+            except Exception as e:
+                # the daemon refusing, no config yet or one with a mistake in it...: the tools go on, so this does
+                if str(e) != trouble:
+                    log.warning("events: %s", e)
+                trouble = str(e)
                 await anyio.sleep(5)
                 continue
             for w in wakes:

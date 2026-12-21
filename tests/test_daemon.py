@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import os
 import socket
+import threading
 import time
 import urllib.error
 import urllib.request
 
 import pytest
 
+from ibasho import procs
 from ibasho.api import ApiError
 
 from conftest import World, write_config
@@ -211,3 +215,47 @@ def test_heard_speech_has_its_own_retention(world):
     left = [(e["kind"], (e["data"].get("text") or e["data"].get("message"))) for e in world.api.events(0)
             if e["kind"] != "daemon"]
     assert left == [("chat", "long ago too"), ("heard", "just now")]
+
+
+def test_viewer_pid_is_the_viewers_own(world_connected):
+    """In a virtual environment on Windows the stub's parent is Python's launcher, not the viewer that started it.
+    (Here the viewer is this process.) Hearing listens to this pid's sound."""
+    assert world_connected.api.status(fresh=True)["viewer_pid"] == os.getpid()
+
+
+def test_a_process_nobody_collected_isnt_running(tmp_path, monkeypatch):
+    """Linux: a viewer that crashed under `ibasho mcp` stays a zombie, and `up` must start another."""
+    f = tmp_path / "viewer.pid"
+    procs.write_pid(f, os.getpid())
+    monkeypatch.setattr(procs.sys, "platform", "linux")
+    assert procs.alive(os.getpid()) and procs.from_file(f) == os.getpid()
+    monkeypatch.setattr(procs.psutil.Process, "status", lambda self: procs.psutil.STATUS_ZOMBIE)
+    assert not procs.alive(os.getpid()) and procs.from_file(f) is None
+
+
+def test_the_daemon_is_reached_directly_behind_a_proxy(world, monkeypatch):
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")   # nothing listens there
+    monkeypatch.delenv("no_proxy", raising=False)
+    assert world.api.status(fresh=True)["version"]
+
+
+def test_stopping_doesnt_wait_for_a_long_poll(world):
+    """`ibasho down` with a watch running: the daemon goes at once, not when the watch's wait is over."""
+    def poll():
+        try:
+            world.api.events(world.api.seq(), wait=30)
+        except ApiError:
+            pass
+    threading.Thread(target=poll, daemon=True).start()
+    time.sleep(0.5)
+    began = time.monotonic()
+    world.api.http("POST", "/shutdown", {})
+    world.run(asyncio.wait_for(asyncio.shield(world.serve_task), 10), 15)
+    assert time.monotonic() - began < 6
+
+
+def test_a_full_disk_doesnt_deafen(world_connected, monkeypatch):
+    w = world_connected
+    monkeypatch.setattr(type(w.daemon.events), "_file_for", lambda self, t: w.cfg.events_dir / "no" / "such" / "folder")
+    w.emit("LLChat", {"from": "Ann", "from_id": "a", "message": "hello?", "chat_type": 1, "source": 1})
+    w.until(lambda: w.api.recent(kinds=["chat"]))

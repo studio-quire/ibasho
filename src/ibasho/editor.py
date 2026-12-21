@@ -45,7 +45,11 @@ class EditorClient:
         self.ready.clear()
         self.ws = await self._session.ws_connect(f"ws://127.0.0.1:{self.port}/", max_msg_size=0, heartbeat=30)
         asyncio.create_task(self._reader(self.ws))
-        await asyncio.wait_for(self.ready.wait(), timeout)
+        try:
+            await asyncio.wait_for(self.ready.wait(), timeout)
+        except asyncio.TimeoutError:
+            await self.ws.close()   # not left half open for the next try to find
+            raise
 
     async def close(self):
         if self.ws is not None:
@@ -62,11 +66,12 @@ class EditorClient:
                 for one in m if isinstance(m, list) else [m]:
                     await self._handle(ws, one)
         finally:
-            self.ready.clear()
-            for f in self._pending.values():
-                if not f.done():
-                    f.set_exception(ConnectionError("editor socket closed"))
-            self._pending.clear()
+            if ws is self.ws:   # else a later connection's, still in use
+                self.ready.clear()
+                for f in self._pending.values():
+                    if not f.done():
+                        f.set_exception(ConnectionError("editor socket closed"))
+                self._pending.clear()
             self.on_event("editor.closed", {})
 
     async def _handle(self, ws, m: dict):

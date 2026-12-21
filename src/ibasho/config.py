@@ -368,14 +368,26 @@ def inside(path: Path | str, *folders: Path | str) -> bool:
     return False
 
 
+def read_toml(path: Path) -> dict:
+    """config.toml, UTF-8 with or without a byte order mark (Windows PowerShell writes one, and TOML allows none)."""
+    try:
+        return tomllib.loads(path.read_text(encoding="utf-8-sig"))
+    except UnicodeDecodeError:
+        raise ConfigError(f"{path} isn't UTF-8 text (saved by an editor or a shell as something else?)") from None
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        raise ConfigError(f"{path}: {e}") from None
+
+
+def toml_string(s: str) -> str:
+    """A path as a TOML string: as it is between single quotes, or escaped if it has one of those itself."""
+    return f"'{s}'" if "'" not in s else '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def load(path: Path | None = None) -> Config:
     path = config_path(path)
     if not path.exists():
         raise ConfigError(f"no config at {path}; `ibasho init` writes one")
-    try:
-        raw = tomllib.loads(path.read_text(encoding="utf-8"))
-    except tomllib.TOMLDecodeError as e:
-        raise ConfigError(f"{path}: {e}") from None
+    raw = read_toml(path)
     c = Config(path=path)
     agent, grid, viewer = raw.get("agent", {}), raw.get("grid", {}), raw.get("viewer", {})
     ports, data, caps, probe = raw.get("ports", {}), raw.get("data", {}), raw.get("caps", {}), raw.get("probe", {})
@@ -494,7 +506,7 @@ scripted_agent_flag_confirmed = false
 
 [viewer]
 # The viewer's exe: the Ibasho viewer's IbashoViewer.exe (Linden Lab's own viewer works too, with fewer abilities).
-path = '{viewer}'
+path = {viewer}
 # The viewer's per-user folder (settings, saved login, chat logs); empty = %APPDATA%\\Ibasho for the Ibasho viewer,
 # %APPDATA%\\SecondLife for Linden Lab's. Set it for any other viewer.
 user_dir = ''
@@ -618,8 +630,8 @@ cpu_percent = 50          # of the whole machine
 def set_viewer_path(path: Path, exe: Path | str, check_only: bool = False):
     """Point [viewer] path in a config file at `exe`, leaving the rest of the file (comments too) as it is. The
     result is checked as a config first (ConfigError if it wouldn't load); `check_only` stops there."""
-    text = path.read_text(encoding="utf-8")
-    value = f"'{exe}'" if "'" not in str(exe) else '"' + str(exe).replace("\\", "\\\\").replace('"', '\\"') + '"'
+    text = path.read_text(encoding="utf-8-sig")
+    value = toml_string(str(exe))
     section = re.search(r"(?ms)^[ \t]*\[[ \t]*viewer[ \t]*\][ \t]*(?:#[^\n]*)?$(.*?)(?=^[ \t]*\[|\Z)", text)
     if section is None:
         text = text.rstrip("\n") + f"\n\n[viewer]\npath = {value}\n"
@@ -650,6 +662,6 @@ def write_template(path: Path, name: str = "", grid: str = "secondlife", viewer:
     if m := re.match(r"https?://([^/\s:]+)(?::(\d+))?", grid.strip()):   # a login URL: name the grid after it
         login_uri, grid = grid.strip(), m.group(1).lower() + (f"-{m.group(2)}" if m.group(2) else "")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(TEMPLATE.format(name=name.replace('"', ""), grid=grid.replace('"', ""), viewer=viewer.replace("'", ""),
+    path.write_text(TEMPLATE.format(name=name.replace('"', ""), grid=grid.replace('"', ""), viewer=toml_string(viewer),
                                     login_uri=login_uri.replace('"', "")), encoding="utf-8")
     return path

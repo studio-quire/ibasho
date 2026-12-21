@@ -11,6 +11,11 @@ import urllib.request
 from .config import Config
 
 
+# The daemon is on this machine: never through a proxy, which urllib would otherwise use if the environment or Windows'
+# settings name one (it couldn't reach the daemon, and it would be sent the token).
+_direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 class ApiError(Exception):
     def __init__(self, msg: str, status: int = 0, data: dict | None = None):
         super().__init__(msg)
@@ -51,7 +56,7 @@ class Api:
             headers["Content-Type"] = "application/json"
         req = urllib.request.Request(self.base + path, data=data, method=method, headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with _direct.open(req, timeout=timeout) as r:
                 return json.loads(r.read() or b"null")
         except urllib.error.HTTPError as e:
             raw = e.read()

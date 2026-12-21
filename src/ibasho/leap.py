@@ -189,6 +189,6 @@ class LeapPeer:
     async def command(self, op: str, timeout: float = 15.0, **args) -> dict:
         return await self.request(self.command_pump, dict(args, op=op), timeout)
 
-    async def listen(self, source: str, listener: str) -> bool:
-        r = await self.command("listen", source=source, listener=listener)
+    async def listen(self, source: str, listener: str, timeout: float = 15.0) -> bool:
+        r = await self.command("listen", timeout, source=source, listener=listener)
         return bool(r.get("status"))

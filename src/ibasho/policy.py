@@ -78,7 +78,11 @@ class Ledger:
 
     def _save(self):
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.s), encoding="utf-8")
+        try:
+            tmp.write_text(json.dumps(self.s), encoding="utf-8")
+        except OSError as e:   # a full disk, say
+            log.warning("couldn't save %s (%s); keeping the counts in memory", self.path, e)
+            return
         # Windows refuses to replace a file someone has open for a moment (a reader, a virus scanner): try again
         # shortly. If it never works, the counts in memory still hold, and the next save writes them.
         for wait in (0.02, 0.05, 0.1, 0.2, 0.4, None):

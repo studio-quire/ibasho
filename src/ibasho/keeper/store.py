@@ -268,6 +268,8 @@ class Store:
         if repeat and end - start > dt.timedelta(days=REPEATS[repeat]):
             raise ValueError(f"a {repeat} booking can't be longer than its repeat")
         now = now or local_now()
+        if end <= now and not repeat:
+            raise ValueError(f"that time has passed ({end:%Y-%m-%d %H:%M})")
         bs = [b for b in self.bookings() if is_live(b, now)]  # prune finished ones
         b = {"id": uuid.uuid4().hex[:6], "start": iso(start), "end": iso(end), "why": why.strip()}
         if repeat:
@@ -345,6 +347,8 @@ def parse_time(s: str, tz: str | None = None, after: dt.datetime | None = None) 
     t = base.replace(hour=hh, minute=mm, second=0, microsecond=0)
     if mo:
         t = t.replace(year=int(y) if y else base.year, month=int(mo), day=int(d))
+        if not y and t.date() < base.date():   # "01-05" said in December is the next one
+            t = t.replace(year=base.year + 1)
     elif word and word.lower() == "tomorrow":
         t += dt.timedelta(days=1)
     elif not word and t <= base:

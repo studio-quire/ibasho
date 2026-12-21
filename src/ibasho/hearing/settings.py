@@ -5,11 +5,10 @@ from __future__ import annotations
 import os
 import sys
 import shutil
-import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..config import Config, ConfigError
+from ..config import Config, ConfigError, read_toml
 
 HEARD_KINDS = ("heard", "heard_stream", "heard_rhythm")   # the events hearing writes
 
@@ -37,10 +36,7 @@ KEYS = {"enabled": bool, "model": str, "language": str, "threads": int, "retenti
 
 
 def load(cfg: Config) -> Hearing:
-    try:
-        raw = tomllib.loads(cfg.path.read_text(encoding="utf-8")).get("hearing", {})
-    except (OSError, tomllib.TOMLDecodeError) as e:
-        raise ConfigError(f"{cfg.path}: {e}") from None
+    raw = read_toml(cfg.path).get("hearing", {})
     if not isinstance(raw, dict):
         raise ConfigError("[hearing] must be a table")
     h = Hearing()

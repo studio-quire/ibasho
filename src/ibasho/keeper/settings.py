@@ -8,11 +8,10 @@ left alone: none of these settings is a table, so they can't be typos, and other
 from __future__ import annotations
 
 import re
-import tomllib
 from dataclasses import dataclass, fields
 from pathlib import Path
 
-from ..config import Config, ConfigError
+from ..config import Config, ConfigError, read_toml
 
 
 @dataclass
@@ -75,10 +74,7 @@ class KeeperSettings:
 
 
 def load(cfg: Config) -> KeeperSettings:
-    try:
-        raw = tomllib.loads(cfg.path.read_text(encoding="utf-8")).get("keeper", {})
-    except (OSError, tomllib.TOMLDecodeError) as e:
-        raise ConfigError(f"{cfg.path}: {e}") from None
+    raw = read_toml(cfg.path).get("keeper", {})
     ks = KeeperSettings()
     known = {f.name: f for f in fields(ks)}
     for k, v in raw.items():

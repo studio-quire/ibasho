@@ -26,6 +26,7 @@ from .cli.common import Ctx, Fail
 PICTURE_QUALITY = 85     # JPEG for pictures sent inline: a tenth of the PNG's size, and models read them as well
 WAIT_DEFAULT = 50        # under the minute many MCP clients give a tool call by default
 WAIT_MAX = 1800
+POLL_S = 10.0            # how long wait_events goes without looking whether its client is still there
 # A listen of 300 s ran into Connectome's 300 s answer limit (the one docs/connectome.md sets) on Second Life,
 # 2026-11-03: listens end in time for their answer to arrive
 LISTEN_MAX = 240
@@ -130,6 +131,8 @@ def run(config: str | None, argv: list[str] | None = None, job: Callable[[Ctx], 
     except (OSError, ValueError) as e:
         from .cli import expected_error
         raise Failed(_with_output(f"error: {expected_error(e) or e}")) from None
+    except (AttributeError, KeyError, TypeError) as e:   # an answer from the viewer in some other shape
+        raise Failed(_with_output(f"error: {type(e).__name__}: {e} (unexpected: a bug in ibasho?)")) from None
     except SystemExit as e:   # a command that exits on its own (none of the tools' should)
         raise Failed(_with_output(f"exited ({e.code})")) from None
     finally:
@@ -181,9 +184,11 @@ class Waiter:
     def __init__(self, bridge=None):
         self.watcher = None
         self.busy = threading.Lock()
+        self.gone: threading.Event | None = None   # set when the client gave the running wait up
+        self.kept: list[str] = []                  # what a wait found, until its answer has gone out
         self.bridge = bridge   # mcpl.Bridge: with an MCPL host pushing events, there's nothing to wait for here
 
-    def wait(self, ctx: Ctx, timeout: float) -> str:
+    def wait(self, ctx: Ctx, timeout: float, gone: threading.Event) -> str:
         from .cli.hear import Watcher, unread_line
         if self.bridge and self.bridge.pushing:
             self.watcher = None   # the pushes read the events now; a wait after they stop starts from the cursor
@@ -191,17 +196,20 @@ class Waiter:
             return ("(events come to you by themselves here: your host takes them as MCPL pushes, so there's no "
                     "need to wait for them. When there's nothing else to do, end your turn, and the world will "
                     "wake you" + (f"; not pushed: {', '.join(left)}" if left else "") + ")")
-        if not self.busy.acquire(blocking=False):
+        # One the client gave up on ends at its next look at `gone`: worth waiting for
+        if not self.busy.acquire(timeout=2 * POLL_S if self.gone and self.gone.is_set() else 0):
             raise Failed("another wait_events is still running")
         try:
-            lines = []
+            self.gone = gone
+            lines = self.kept   # found by a wait whose answer never went out
             if self.watcher is None:
                 self.watcher = Watcher(ctx)
                 if line := unread_line(ctx):
                     lines.append(line)
             end = time.time() + timeout
-            while not lines and (left := end - time.time()) > 0:
-                lines = self.watcher.poll(min(25.0, left))
+            while not lines and not gone.is_set() and (left := end - time.time()) > 0:
+                lines = self.watcher.poll(min(POLL_S, left))
+            self.kept = lines
             return "\n".join(lines) or f"(nothing in {timeout:g} s)"
         except Down:
             self.watcher = None   # a daemon started afresh: begin again from the cursor file
@@ -356,7 +364,14 @@ def build(config: str | None = None, bridge=None):
         it, one line each; or after `timeout` seconds, saying it was quiet. What happens between calls is kept for
         the next one."""
         t = max(1.0, min(float(timeout), WAIT_MAX))
-        return await call(context, job=lambda ctx: waiter.wait(ctx, t))
+        gone = threading.Event()
+        try:
+            r = await call(context, job=lambda ctx: waiter.wait(ctx, t, gone))
+        except BaseException:   # cancelled by the client, usually: the next wait gives what this one finds
+            gone.set()
+            raise
+        waiter.kept = []
+        return r
 
     @tool(read_only=True)
     async def listen(context: Context, secs: float = WAIT_DEFAULT, settle: float | None = None,

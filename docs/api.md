@@ -59,6 +59,9 @@ The daemon checks every request before anything else:
 - POST bodies are JSON objects with `Content-Type: application/json`. Another content type gets 415
   `{"error": "JSON only"}`; a body that isn't JSON, or isn't an object, gets 400. Bodies can be up to 50 MB.
 
+Where a proxy is set (`http_proxy`, or Windows' settings), connect to `127.0.0.1` directly: many HTTP clients,
+Python's `urllib` among them, send even that through the proxy otherwise, token and all.
+
 Responses are JSON. Errors are `{"error": "..."}` with a 4xx or 5xx status, sometimes with more fields (below).
 The exceptions are a path that doesn't exist (404) and a wrong method (405), which come back as plain text.
 

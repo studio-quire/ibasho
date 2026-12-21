@@ -16,6 +16,10 @@ from ..api import Api, ApiError
 from ..eventlog import notification_time
 
 
+# A script's dialog or text box: from a person's object, from a group's
+SCRIPT_DIALOGS = ("ScriptDialog", "ScriptDialogGroup")
+
+
 class Fail(Exception):
     """A command can't do what was asked; the message says why."""
 
@@ -533,12 +537,15 @@ def mentions(status: dict) -> re.Pattern | None:
     for k in ("display_name", "username"):
         if me.get(k):
             words += [w for w in re.split(r"[\s._]+", me[k]) if w.lower() != "resident"]
-    words = [w for w in dict.fromkeys(w.lower() for w in words) if len(w) >= 3]
+    words = list(dict.fromkeys(w.lower() for w in words))
+    # Scripts without capitals (kana, kanji, Hangul, Thai...) mostly run words together, so a name there can follow
+    # anything, and two characters make one; elsewhere it starts a word, and two letters could be "of" or "de".
+    caseless = [w for w in words if w.upper() == w.lower() and not w.isascii()]
+    starts = [w for w in words if w not in caseless and len(w) >= 3]
     if is_uuid(str(me.get("id") or "")):
-        words.append(str(me["id"]).lower())   # an @mention arrives as a link with my id in it
-    if not words:
-        return None
-    return re.compile(r"\b(?:" + "|".join(re.escape(w) for w in words) + r")", re.I)
+        starts.append(str(me["id"]).lower())   # an @mention arrives as a link with my id in it
+    alts = [r"\b" + re.escape(w) for w in starts] + [re.escape(w) for w in caseless if len(w) >= 2]
+    return re.compile("|".join(alts), re.I) if alts else None
 
 
 def stdout_utf8():

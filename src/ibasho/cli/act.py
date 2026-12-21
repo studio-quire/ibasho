@@ -16,8 +16,8 @@ from ..config import MATURITY
 from ..api import ApiError
 from ..places import looks_like_slurl, parse_slurl
 from ..policy import button_base
-from .common import (Ctx, Fail, fmt_call, humanize, is_uuid, name_of, names, need_ibasho, position, resolve, rid,
-                     short)
+from .common import (SCRIPT_DIALOGS, Ctx, Fail, fmt_call, humanize, is_uuid, name_of, names, need_ibasho, position,
+                     resolve, rid, short)
 
 MAX_CHAT = 1000   # Second Life cuts chat lines at 1023 bytes
 
@@ -659,7 +659,7 @@ def respond(ctx: Ctx, a):
 def latest_dialog(ctx: Ctx, textbox: bool = False) -> dict:
     for e in reversed(ctx.api.recent(kinds=["notify"])):
         d = e["data"]
-        if d.get("name") != "ScriptDialog":
+        if d.get("name") not in SCRIPT_DIALOGS:
             continue
         btns = [b.get("name") for b in d.get("form") or [] if isinstance(b, dict) and b.get("type") == "button"]
         if textbox == ("!!llTextBox!!" in btns):

@@ -4,10 +4,16 @@ from __future__ import annotations
 
 import threading
 import time
+from argparse import Namespace
 
 import pytest
 
-from ibasho.cli import main
+from ibasho.api import Down
+from ibasho.cli import hear, main
+from ibasho.cli.common import Ctx
+
+
+real_sleep = time.sleep
 
 
 def run(world, capsys, *args) -> tuple[int, str, str]:
@@ -170,3 +176,78 @@ def test_prim_create_leaves_the_deselecting_to_the_viewer(world_connected, capsy
     code, out, _ = run(w, capsys, "prim-create", "--name", "block")
     assert code == 0 and out.strip() == "00000000-0000-0000-0000-000000000077"
     assert w.viewer.sent("IbashoBuild", "create") and not w.viewer.sent("IbashoObjects", "select")
+
+
+def test_pick_answers_a_group_owned_objects_dialog(world_connected, capsys):
+    """The viewer names those ScriptDialogGroup: `pick` must see them, not answer an older dialog instead."""
+    w = world_connected
+    for i, name, label in (("d1", "ScriptDialog", "Old one"), ("d2", "ScriptDialogGroup", "Open door")):
+        w.emit("IbashoNotify", {"id": i, "name": name, "message": "Choose", "type": "notify",
+                               "form": [{"type": "button", "name": label, "text": label}]})
+    w.until(lambda: len(w.api.events(kinds=["notify"])) == 2)
+    code, out, _ = run(w, capsys, "pick", "o")
+    assert code == 0 and "Open door" in out
+    w.until(lambda: w.viewer.sent("LLNotifications", "respond"))
+    assert w.viewer.sent("LLNotifications", "respond")[0]["uuid"] == "d2"
+
+
+def group_line(w, text, **more):
+    w.emit("IbashoEvents", {"event": "im", "dir": "in", "session_type": "group", "session_name": "Builders",
+                           "from": "x", "session_id": "g1", "message": text, **more})
+
+
+def test_speaking_in_a_group_shows_what_was_said_before(world_connected):
+    w = world_connected
+    watcher = hear.Watcher(Ctx(Namespace(config=str(w.cfg.path))))
+    group_line(w, "anyone seen the sandbox?")
+    assert watcher.poll(5) == []   # held for a digest
+    group_line(w, "hello all", dir="out", to_id="g1")
+    w.until(lambda: len(w.api.events(kinds=["im"])) == 2)
+    assert watcher.poll(5) + watcher.poll(1) == ["group digest [Builders] 1 msgs: x: anyone seen the sandbox?"]
+
+
+def test_a_watch_armed_again_after_a_quiet_spell_misses_nothing(world_connected, monkeypatch):
+    w = world_connected
+    ctx = Ctx(Namespace(config=str(w.cfg.path)))
+    first = hear.Watcher(ctx)
+    now = time.time()
+    monkeypatch.setattr(hear.time, "time", lambda: now + 1200)   # twenty quiet minutes later it returns...
+    first.poll(0)
+    w.emit("LLChat", {"from": "Ann", "from_id": "a", "message": "hello?", "chat_type": 1, "source": 1})
+    w.until(lambda: w.api.events(kinds=["chat"]))
+    assert hear.Watcher(ctx).poll(1) == ["chat Ann: hello?"]     # ...and what's said before the next one comes to it
+
+
+def test_an_oddly_shaped_event_doesnt_end_the_watch(world_connected):
+    w = world_connected
+    watcher = hear.Watcher(Ctx(Namespace(config=str(w.cfg.path))))
+    w.emit("IbashoEvents", {"event": "im", "dir": "in", "message": "from no session"})
+    w.until(lambda: w.api.events(kinds=["im"]))
+    assert "from no session" in watcher.poll(5)[0]
+
+
+def test_watch_says_once_that_the_daemon_is_gone(world_connected, capsys, monkeypatch):
+    w = world_connected
+
+    def gone(self, wait=25):
+        raise Down("gone")
+    monkeypatch.setattr(hear.Watcher, "poll", gone)
+    monkeypatch.setattr(hear.time, "sleep", lambda s: real_sleep(0.05))
+    code, out, _ = run(w, capsys, "watch", "--exit-on-wake", "--timeout", "1")
+    assert out.splitlines() == ["watch: daemon unreachable"]
+
+
+def test_give_with_perms_finds_the_copy_it_took(world_connected, capsys):
+    """By what's new in Objects, not by date: this machine's clock may be ahead of the grid's."""
+    w, h = world_connected, world_connected.viewer.handlers
+    oid, old, new = ("%08d-0000-4000-8000-000000000000" % n for n in (1, 2, 3))
+    items = {old: {"id": old, "name": "Lamp", "creation_date": 5000}}
+    h[("IbashoObjects", "get")] = lambda d: {"objects": [{"id": oid, "name": "Lamp", "flags": ["mine"]}]}
+    h[("IbashoBuild", "modify")] = lambda d: {}
+    h[("IbashoBuild", "take")] = lambda d: items.update({new: {"id": new, "name": "Lamp", "creation_date": 1000}}) or {"count": 1}
+    h[("LLInventory", "getBasicFolderID")] = lambda d: {"id": "f"}
+    h[("LLInventory", "collectDescendantsIf")] = lambda d: {"items": dict(items)}
+    h[("IbashoAgent", "give")] = lambda d: {}
+    code, out, err = run(w, capsys, "give", "99999999-0000-4000-8000-000000000000", oid, "--perms", "MC")
+    assert code == 0, err
+    assert w.viewer.sent("IbashoAgent", "give")[0]["item_id"] == new

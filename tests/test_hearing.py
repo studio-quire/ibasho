@@ -62,7 +62,7 @@ def add_hearing(cfg, **kw):
 
 def test_template_hearing_defaults_match_the_code(home):
     import tomllib
-    raw = tomllib.loads(TEMPLATE.format(name="A", grid="g", viewer="v", login_uri=""))["hearing"]
+    raw = tomllib.loads(TEMPLATE.format(name="A", grid="g", viewer="'v'", login_uri=""))["hearing"]
     d = settings_mod.Hearing()
     assert raw["enabled"] is False and raw["voice_device"] == "" and raw["model"] == ""
     for k, v in raw.items():

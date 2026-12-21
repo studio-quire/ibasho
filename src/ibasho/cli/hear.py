@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass
 
 from ..api import ApiError, Down
-from .common import Ctx, Fail, clock, fmt_event, is_uuid, mentions, need_ibasho, out_json, rid, short
+from .common import SCRIPT_DIALOGS, Ctx, Fail, clock, fmt_event, is_uuid, mentions, need_ibasho, out_json, rid, short
 
 QUIET_NOTIFY = {"ClothingLoading", "FailedToGetBenefits", "TeleportViaSLAPP", "PaymentSent"}
 MONEY_NOTIFY = {"PaymentReceived", "PaymentSent"}   # the Ibasho viewer's `money` events say these, with the balance
@@ -374,8 +374,8 @@ class GroupDigest:
         sid = d.get("session_id")
         if d.get("dir") == "out":
             self.my_last[sid] = time.time()
-            self.buf.pop(sid, None)
-            self.first.pop(sid, None)
+            if sid in self.first:
+                self.first[sid] = 0.0   # what others said before I spoke hasn't been shown yet: due now
             return False
         if (self.me_re and self.me_re.search(d.get("message") or "")) or self.talking(sid):
             return True
@@ -450,6 +450,8 @@ class Watcher:
         self.objects = ObjectDigest(self.me_re)
         self.quiet = Quiet(ctx)
         self.crowd, self.crowd_at, self.last_said = False, 0.0, 0.0
+        self.names_at = time.time()
+        self.saved_at = 0.0
         self.shown: dict[str, float] = {}
         self.lost = False   # the viewer's connection was lost, and this watch said so
 
@@ -467,8 +469,10 @@ class Watcher:
         api = self.ctx.api
         evs = api.events(self.since, wait=wait)
         self.quiet.reload()
-        if not self.me:
+        if not self.me or time.time() - self.names_at > 60:
+            # logged in since, or renamed, or on another viewer: my names come a moment after my id at a login
             st = api.status(fresh=True)
+            self.names_at = time.time()
             self.me = (st.get("self") or {}).get("id")
             self.me_re = self.groups.me_re = self.objects.me_re = mentions(st)
         if api.ibasho and time.time() - self.crowd_at > 60:
@@ -477,13 +481,20 @@ class Watcher:
                 self.crowd = len(api.op("IbashoAgent", "people", {"dist": 30}, timeout=5).get("people", [])) > CROWD
             except ApiError:
                 pass
-        if evs:
-            self.cursor.write_text(f"{evs[-1]['seq']} {time.time()}")
         out = []
         for e in evs:
             self.since = max(self.since, e["seq"])
-            if w := self.wake(e):
+            try:
+                w = self.wake(e)
+            except (AttributeError, KeyError, TypeError, ValueError):   # an event shaped as none should be: said as it is
+                w = Wake(f"{e['kind']} {json.dumps(e.get('data'), ensure_ascii=False)[:300]}", seq=e["seq"], t=e["t"])
+            if w:
                 out.append(w)
+        # Written in quiet spells too, since its time says how recently this watch was up to date, but not at every
+        # look: a file can take seconds to open on a busy disk, and what this poll found waits for it.
+        if evs or time.time() - self.saved_at > 60:
+            self.saved_at = time.time()
+            self.cursor.write_text(f"{self.since} {self.saved_at}")
         return out
 
     def wake(self, e: dict) -> Wake | None:
@@ -511,7 +522,7 @@ class Watcher:
         if self.crowd and e["kind"] == "chat":
             if not (named or ROOM_SOCIAL.search(text) or talking):
                 return None
-        if e["kind"] == "notify" and d.get("name") == "ScriptDialog":
+        if e["kind"] == "notify" and d.get("name") in SCRIPT_DIALOGS:
             if self.seen(d.get("message") or "", 600):
                 return None   # menus re-send themselves after every choice
         if e["kind"] == "refused":
@@ -542,6 +553,14 @@ def watch(ctx: Ctx, a):
     if line := unread_line(ctx):
         print(line, flush=True)
     end = time.time() + a.timeout if a.timeout else None
+    trouble = None   # said once, not every few seconds for as long as it lasts: each line wakes whoever reads this
+
+    def say(what: str):
+        nonlocal trouble
+        if what != trouble:
+            print(f"watch: {what}", flush=True)
+        trouble = what
+
     while True:
         left = end - time.time() if end else 25
         if left <= 0:
@@ -550,12 +569,13 @@ def watch(ctx: Ctx, a):
             return
         try:
             lines = w.poll(min(25.0, left))
+            trouble = None
         except Down:
-            print("watch: daemon unreachable", flush=True)
+            say("daemon unreachable")
             time.sleep(min(10.0, left))
             continue
         except ApiError as e:
-            print(f"watch: {e}", flush=True)
+            say(str(e))
             time.sleep(min(5.0, left))
             continue
         if a.exit_on_wake and lines:

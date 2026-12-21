@@ -330,6 +330,8 @@ def sleep(ctx: Ctx, a):
         try:
             until = (parse_end(a.until, local_now(), SLT if a.slt else None) if a.until else
                      local_now() + dt.timedelta(minutes=ks.default_nap_min)).timestamp()
+            if until <= time.time():
+                raise ValueError(f"that time has passed ({when(until)})")
         except ValueError as e:
             raise Fail(str(e)) from None
         from ..api import Down

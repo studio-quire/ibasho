@@ -258,12 +258,12 @@ def give(ctx: Ctx, a):
         if not o or "mine" not in o.get("flags", []):
             raise Fail("--perms needs one of your own objects in view")
         api.op("IbashoBuild", "modify", {"id": oid, "next_perms": perms_arg(a.perms)})
-        started = time.time() - 5
+        named = lambda: [it for it in folder_items(ctx, "object", o.get("name") or "") if it["name"] == o.get("name")]
+        before = {it["id"] for it in named()}   # by id, not by date: this machine's clock may be off the grid's
         api.op("IbashoBuild", "take", {"ids": [oid], "copy": True})
         item = None
         for _ in range(30):
-            hits = [it for it in folder_items(ctx, "object", o.get("name") or "")
-                    if it["name"] == o.get("name") and it.get("creation_date", 0) >= started]
+            hits = [it for it in named() if it["id"] not in before]
             if hits:
                 item = max(hits, key=lambda it: it.get("creation_date", 0))["id"]
                 break
