@@ -18,6 +18,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && (userdel -r ubuntu 2>/dev/null || true) \
  && useradd -m -u 1000 -s /bin/bash ibasho
 
+# The Python packages in a layer of their own, made again only when pyproject.toml changes: they're most of the download.
+# Hearing's (faster-whisper) are 0.4 GB: --build-arg EXTRAS=mcp leaves them out
+ARG EXTRAS=mcp,hearing
+COPY pyproject.toml /tmp/pyproject.toml
+RUN python3 -c "import sys, tomllib; p = tomllib.load(open('/tmp/pyproject.toml', 'rb'))['project']; \
+print(*p['dependencies'], *(d for e in sys.argv[1].split(',') if e for d in p['optional-dependencies'][e]), sep='\n')" \
+      "$EXTRAS" > /tmp/packages.txt \
+ && python3 -m venv /opt/ibasho \
+ && /opt/ibasho/bin/pip install --no-cache-dir -r /tmp/packages.txt \
+ && rm /tmp/packages.txt
+
 COPY docker/viewer.tar.xz /tmp/viewer.tar.xz
 RUN mkdir /opt/ibasho-viewer \
  && tar -xJf /tmp/viewer.tar.xz -C /opt/ibasho-viewer --strip-components=1 --no-same-owner \
@@ -27,11 +38,8 @@ RUN mkdir /opt/ibasho-viewer \
 COPY pyproject.toml README.md LICENSE /tmp/ibasho/
 COPY src /tmp/ibasho/src
 COPY life-template /tmp/ibasho/life-template
-# hearing's packages (faster-whisper) are 0.4 GB: --build-arg EXTRAS=mcp leaves them out
-ARG EXTRAS=mcp,hearing
-RUN python3 -m venv /opt/ibasho \
- && /opt/ibasho/bin/pip install --no-cache-dir "/tmp/ibasho[$EXTRAS]" \
- && rm -rf /tmp/ibasho
+RUN /opt/ibasho/bin/pip install --no-cache-dir "/tmp/ibasho[$EXTRAS]" \
+ && rm -rf /tmp/ibasho /tmp/pyproject.toml
 
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/ibasho-entrypoint
 COPY --chmod=755 docker/login-view.sh /usr/local/bin/ibasho-login-view

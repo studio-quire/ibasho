@@ -23,6 +23,8 @@ from ibasho.keeper import prompts, runner
 from ibasho.keeper.settings import load as load_keeper
 from ibasho.tools import cli as tools_cli, runtime, sandbox, settings as tools_settings
 
+pytestmark = pytest.mark.xdist_group("tools")   # one sandbox for the file: two workers setting it up at once collide
+
 CONFIG = """
 [agent]
 name = "Test Avatar"

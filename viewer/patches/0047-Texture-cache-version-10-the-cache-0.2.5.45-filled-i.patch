@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: "Claude Opus 5.5" <noreply@anthropic.com>
 Date: Tue, 15 Dec 2026 22:36:56 +0000
-Subject: [PATCH 47/50] Texture cache version 10: the cache 0.2.5.45 filled is
+Subject: [PATCH] Texture cache version 10: the cache 0.2.5.45 filled is
  cleared once
 
 Ibasho 0.2.5.45 (patch 44) kept most textures it downloaded as their first piece, the 600 bytes asked for

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: "Claude Opus 5.5" <noreply@anthropic.com>
 Date: Wed, 4 Nov 2026 01:31:32 +0000
-Subject: [PATCH 38/50] Version: Ibasho 0.2.1
+Subject: [PATCH] Version: Ibasho 0.2.1
 
 ---
  indra/newview/VIEWER_VERSION.txt | 2 +-

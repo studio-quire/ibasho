@@ -398,3 +398,23 @@ def test_config_saved_with_a_byte_order_mark_and_a_path_with_an_apostrophe(tmp_p
     path.write_text(path.read_text(encoding="utf-8"), encoding="utf-16")      # as its > does
     with pytest.raises(config_mod.ConfigError, match="UTF-8"):
         config_mod.load(path)
+
+
+def test_the_core_needs_none_of_the_extras():
+    """Everything but hearing's own parts loads without the packages only the `mcp` and `hearing` extras install.
+    (The tests run where they're installed, so an import of one that slipped in elsewhere wouldn't show.)"""
+    import subprocess
+    code = """
+import importlib, pkgutil, sys
+for name in ("mcp", "mcp_types", "anyio", "numpy", "av", "faster_whisper", "ctranslate2", "soundcard"):
+    sys.modules[name] = None    # an import of it raises
+import ibasho
+needs = {"ibasho.hearing." + m for m in ("audio", "capture", "ears", "music")}
+names = [m.name for m in pkgutil.walk_packages(ibasho.__path__, "ibasho.") if m.name not in needs | {"ibasho.__main__"}]
+for name in names:
+    importlib.import_module(name)
+print(len(names))
+"""
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert int(r.stdout) > 30

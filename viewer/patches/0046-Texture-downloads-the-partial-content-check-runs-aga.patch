@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: "Claude Opus 5.5" <noreply@anthropic.com>
 Date: Tue, 15 Dec 2026 22:32:08 +0000
-Subject: [PATCH 46/50] Texture downloads: the partial-content check runs again
+Subject: [PATCH] Texture downloads: the partial-content check runs again
  (patch 44 had taken it away)
 
 Patch 44 put its download counter between onCompleted's `if (! status)` and that if's `else`, so the else

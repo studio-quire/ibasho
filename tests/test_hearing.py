@@ -22,6 +22,10 @@ import pytest
 
 np = pytest.importorskip("numpy")
 
+# The tests that play or capture sound, one after another in one worker under pytest-xdist (--dist loadgroup): two at
+# once on the spare device could hear each other, and each loads a Whisper model.
+one_at_a_time = pytest.mark.xdist_group("sound")
+
 from ibasho.cli import main
 from ibasho.config import ConfigError, TEMPLATE
 from ibasho.hearing import settings as settings_mod
@@ -351,6 +355,7 @@ def test_proccap_lists_devices_and_refuses_a_default_one():
     assert list(cap.frames()) == [] and cap.wait() == REFUSED and "refusing" in cap.message
 
 
+@one_at_a_time
 @needs_proccap
 def test_process_capture_hears_only_that_process(tmp_path):
     from ibasho.hearing.capture import process_capture
@@ -397,6 +402,7 @@ def models(request, monkeypatch):
     return d
 
 
+@one_at_a_time
 @needs_whisper
 def test_whisper_transcribes_a_file(world, capsys, models, speech_wav):
     add_hearing(world.cfg, heard_as=["Avery"])
@@ -407,6 +413,7 @@ def test_whisper_transcribes_a_file(world, capsys, models, speech_wav):
     assert ev["data"]["me"] is True and ev["data"]["wake"] is True
 
 
+@one_at_a_time
 @needs_whisper
 @needs_proccap
 def test_live_hearing_reaches_watch(world_connected, capsys, models, speech_wav, tmp_path):
@@ -432,6 +439,7 @@ def test_live_hearing_reaches_watch(world_connected, capsys, models, speech_wav,
     assert "market" not in (w.cfg.state_dir / "hear.json").read_text().lower()
 
 
+@one_at_a_time
 @needs_whisper
 @needs_proccap
 def test_hear_on_runs_in_the_background_and_off_stops_it(world_connected, capsys, models):
@@ -506,6 +514,7 @@ def test_music_ear_follows_the_url_in_windows(tmp_path, web, monkeypatch):
 
 # ---------- voice ----------
 
+@one_at_a_time
 @needs_whisper
 @needs_proccap
 def test_voice_ear_records_only_a_spare_device(world_connected, models, speech_wav):

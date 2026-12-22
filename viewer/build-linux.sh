@@ -11,7 +11,8 @@
 #   autobuild-cache/  prebuilt libraries (~1 GB)
 #   dist/             Ibasho-<version>-linux-x86_64.tar.xz, made by package.py
 # An existing viewer-src is left as it is (so a tree being worked on builds incrementally); --reset puts branch
-# ibasho back to BASE plus the patches. The compiler writes no debug information (IBASHO_DEBUG_INFO=1 keeps
+# ibasho back to BASE plus the patches, rewriting only the files that differ, so the build after it recompiles only
+# what the patches changed since the last one. For a build from scratch, delete viewer-src first. The compiler writes no debug information (IBASHO_DEBUG_INFO=1 keeps
 # it, at three times the disk).
 set -euo pipefail
 
@@ -40,9 +41,22 @@ fi
 if git -C "$SRC" rev-parse -q --verify ibasho >/dev/null && [ -z "$RESET" ]; then
   echo "viewer-src already has branch ibasho; building it as it is (--reset puts it back to the patches)"
 else
-  git -C "$SRC" fetch -q --depth 1 origin "$BASE"
-  git -C "$SRC" checkout -q -f -B ibasho "$BASE"
-  git -C "$SRC" -c user.name="Ibasho build" -c user.email="build@ibasho.invalid" am -q "$HERE"/patches/*.patch
+  git -C "$SRC" cat-file -e "$BASE^{commit}" 2>/dev/null || git -C "$SRC" fetch -q --depth 1 origin "$BASE"
+  SERIES="$SRC"
+  if git -C "$SRC" rev-parse -q --verify HEAD >/dev/null; then
+    # beside the tree: applied in it, every patched file would be written twice and everything including it rebuilt
+    SERIES="$WORK/series"
+    rm -rf "$SERIES"
+    git -C "$SRC" worktree prune
+    git -C "$SRC" worktree add -q --detach "$SERIES" "$BASE"
+  else
+    git -C "$SRC" checkout -q -B ibasho "$BASE"
+  fi
+  git -C "$SERIES" -c user.name="Ibasho build" -c user.email="build@ibasho.invalid" am -q "$HERE"/patches/*.patch
+  if [ "$SERIES" != "$SRC" ]; then
+    git -C "$SRC" checkout -q -f -B ibasho "$(git -C "$SERIES" rev-parse HEAD)"
+    git -C "$SRC" worktree remove --force "$SERIES"
+  fi
   echo "viewer-src: branch ibasho = $(git -C "$SRC" rev-list --count "$BASE..ibasho") patches on $BASE"
 fi
 

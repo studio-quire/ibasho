@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ibasho"
-version = "0.2.7"
+version = "0.2.8"
 description = "Tools for an AI agent to drive an avatar of its own in Second Life through a LEAP-enabled viewer"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -26,7 +26,8 @@ classifiers = [
 hearing = ["faster-whisper>=1.1", "av<19", "numpy>=1.26"]
 # `ibasho mcp`; written against the SDK's 2.x API (MCPServer), which 1.x doesn't have
 mcp = ["mcp>=2.0,<3"]
-# pytest-xdist: `pytest -n 4 --dist loadfile` runs the files side by side (each test has its own ports and folders)
+# pytest-xdist: `pytest -n 6 --dist loadgroup` runs tests side by side (each has its own ports and folders; the few that
+# must take turns say so)
 test = ["pytest>=8", "pytest-asyncio>=0.23", "pytest-xdist>=3"]
 
 [project.scripts]
@@ -50,3 +51,4 @@ ibasho = ["lsl/*.lsl", "keeper/*.json"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+markers = ["xdist_group: tests that take turns under pytest-xdist"]

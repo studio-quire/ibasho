@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: "Claude Opus 5.5" <noreply@anthropic.com>
 Date: Fri, 23 Oct 2026 07:55:49 +0000
-Subject: [PATCH 21/50] Built-in browser: no files, no pages on this machine or
- its network
+Subject: [PATCH] Built-in browser: no files, no pages on this machine or its
+ network
 
 The web and media floaters, prim and parcel media and parcel music all
 load through CEF. A program driving the viewer can type into an open

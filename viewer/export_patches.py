@@ -5,7 +5,8 @@
 `git format-patch` writes a binary change as two hunks: the new file, then the old one (so the patch can be
 reversed). For the branding commit the old files are Linden Lab's Eye-in-Hand icons and logos, which Ibasho
 mustn't ship, so this drops every second hunk. `git am` applies a binary patch without it. Run it instead of
-format-patch whenever the series changes; it refuses a tree with uncommitted changes.
+format-patch whenever the series changes; it refuses a tree with uncommitted changes. Subjects say [PATCH], not
+[PATCH n/m], so a longer series leaves the earlier patches' files as they were.
 
 It then lists any place in the series' net change where an added line closes a block and the next context line
 is an `else`: the shape of 0.2.5.45's bug, where code inserted before an `else` took that `else` for its own `if`.
@@ -84,7 +85,7 @@ def main():
     for p in patches.glob("*.patch"):
         p.unlink()
     subprocess.run(["git", "-C", str(src), "format-patch", "-q", "-o", str(patches), "--zero-commit",
-                    "--no-signature", f"{base}..ibasho"], check=True)
+                    "--no-signature", "--no-numbered", f"{base}..ibasho"], check=True)
     total = 0
     for p in sorted(patches.glob("*.patch")):
         data, n = strip_reverse_hunks(p.read_bytes())

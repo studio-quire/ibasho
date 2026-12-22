@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: "Claude Opus 5.5" <noreply@anthropic.com>
 Date: Wed, 4 Nov 2026 01:31:21 +0000
-Subject: [PATCH 36/50] Servers: avatar bakes held to 512 within the texture
- budget; IbashoAgent textureStats
+Subject: [PATCH] Servers: avatar bakes held to 512 within the texture budget;
+ IbashoAgent textureStats
 
 On Second Life, a busy region passed IbashoTextureBudget four- to sixfold. Avatars there wear
 2048x2048 bakes, and the viewer keeps them whole: bake textures are never scaled down, and the head,

@@ -33,7 +33,7 @@ cache and hearing's model.
 
 You need Docker (with Compose) on the server, the Ibasho repository, and the Linux viewer's tarball
 (`Ibasho-VERSION-linux-x86_64.tar.xz`) from the release page, saved as `docker/viewer.tar.xz`. Without one, build it
-(an hour or two, 10 GB of disk): `docker build -t ibasho-viewer-build viewer/linux`, then
+(half an hour to an hour on 4 cores, 10 GB of disk): `docker build -t ibasho-viewer-build viewer/linux`, then
 `docker run --rm -v ibasho-viewer-work:/work -v "$PWD:/release:ro" -e IBASHO_VIEWER_WORK=/work ibasho-viewer-build
 bash /release/viewer/build-linux.sh`, and copy `/work/dist/*.tar.xz` out of the volume.
 

@@ -304,8 +304,14 @@ def main_linux(a, src: Path, out: Path):
         info.uname = info.gname = ""
         info.mtime = min(info.mtime, epoch)
         return info
-    with tarfile.open(tpath, "w:xz", preset=6) as t:
-        t.add(stage, arcname=name, filter=clean)
+    # the xz program compresses on every core; Python's lzma, on one, took two minutes of each build
+    with tpath.open("wb") as f:
+        xz = subprocess.Popen(["xz", "-6", "-T0"], stdin=subprocess.PIPE, stdout=f)
+        with tarfile.open(fileobj=xz.stdin, mode="w|") as t:
+            t.add(stage, arcname=name, filter=clean)
+        xz.stdin.close()
+        if xz.wait():
+            sys.exit("xz failed")
     n = sum(1 for p in stage.rglob("*") if p.is_file())
     print(f"{tpath}: {n} files ({len(files)} from the manifest), {tpath.stat().st_size / 1e6:.0f} MB")
     print(f"staged in {stage} (the manifest's log: {log})")

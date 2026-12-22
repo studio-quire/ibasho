@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: "Claude Opus 5.5" <noreply@anthropic.com>
 Date: Wed, 16 Dec 2026 19:58:23 +0000
-Subject: [PATCH 48/50] textureStats: a missing texture with no HTTP failure
- says only that
+Subject: [PATCH] textureStats: a missing texture with no HTTP failure says
+ only that
 
 A texture given up on with no failed HTTP response was put down as "an oversized or undecodable image", but its status is also the default one when nothing answered this session (the fast cache's oversized check is one such path). Found by Kit (studio-quire/ibasho#1).
 ---

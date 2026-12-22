@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: "Claude Opus 5.5" <noreply@anthropic.com>
 Date: Tue, 15 Dec 2026 14:32:09 +0000
-Subject: [PATCH 44/50] IbashoAgent textureStats: whether textures arrive
- (downloads by host, textures given up on)
+Subject: [PATCH] IbashoAgent textureStats: whether textures arrive (downloads
+ by host, textures given up on)
 
 The world's shapes, sky and water come over the region's connection, textures and avatar bakes over HTTP from
 asset hosts. Where those hosts can't be reached (a proxy that lets the region through but not them), everything

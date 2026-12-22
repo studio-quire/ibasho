@@ -1,20 +1,30 @@
 # The Linux viewer's tarball in GitHub Actions, built from viewer/BASE and viewer/patches in the build container
-# (viewer/linux), as viewer/build-linux.sh builds it anywhere. Started by hand only (Actions > Linux viewer > Run
-# workflow), so pushes never spend build minutes.
+# (viewer/linux), as viewer/build-linux.sh builds it anywhere. Always from scratch: releases come from here, so the
+# only thing kept between runs is Linden Lab's prebuilt libraries, which autobuild checks by hash. Started by hand only
+# (Actions > Linux viewer > Run workflow), so pushes never spend build minutes. In a public repository it's free, on 4
+# cores (about 30-45 min); a private one pays for it, on 2 (75-90 min), so there it has to be asked for.
 name: Linux viewer
 
 on:
   workflow_dispatch:
+    inputs:
+      paid_minutes:
+        description: "Run in a private repository, on its paid minutes"
+        type: boolean
+        default: false
 
 jobs:
   build:
+    if: ${{ !github.event.repository.private || inputs.paid_minutes }}
     runs-on: ubuntu-22.04
-    timeout-minutes: 360
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
 
-      - name: Make room (as Linden Lab's own Linux build does)
+      - name: Make room if the disk is small (a private repository's runner)
         run: |
+          df -h /
+          [ "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -ge 40 ] && exit 0
           sudo rm -rf /usr/local/share/boost /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
           df -h /
 

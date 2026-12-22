@@ -64,18 +64,20 @@ builder's).
 
 `build-linux.sh` does what setup, configure, build and package do on Windows, in one go: on Ubuntu 22.04 (as Linden
 Lab builds its Linux viewer) or in that container, into `IBASHO_VIEWER_WORK`. It needs about 10 GB (the compiler
-writes no debug information unless `IBASHO_DEBUG_INFO=1`) and an hour or two on 4 cores; run again, it builds only
-what changed. The result is `dist/Ibasho-<version>-linux-x86_64.tar.xz`: `ibasho-viewer` starts it,
+writes no debug information unless `IBASHO_DEBUG_INFO=1`) and half an hour to an hour on 4 cores; run again, it
+builds only what changed. After new patches, `--reset` puts the tree at the series again and rewrites only the files that
+differ, so that's minutes too; delete `viewer-src` for a build from scratch. The result is `dist/Ibasho-<version>-linux-x86_64.tar.xz`: `ibasho-viewer` starts it,
 `bin/ibasho-viewer-bin` is the viewer. Linden Lab's desktop integration (menu entries, the `secondlife://`
 handler, its installer) is left out, since it would install the viewer as "Second Life". `package.py` checks the
 tarball for the builder's home folder, user and computer name, as it does the zip (`IBASHO_FORBIDDEN_NAMES` adds
-names, for a container build made for some machine). `.github/workflows/viewer-linux.yml` builds the same in GitHub Actions.
+names, for a container build made for some machine). `.github/workflows/viewer-linux.yml` builds the same in
+GitHub Actions, always from scratch; the release tarballs are made there.
 
 ### Version
 
-Ibasho numbers its releases itself: `indra/newview/VIEWER_VERSION.txt` holds MAJOR.MINOR.PATCH (`0.2.6`), and
+Ibasho numbers its releases itself: `indra/newview/VIEWER_VERSION.txt` holds MAJOR.MINOR.PATCH, and
 `configure.sh` sets the fourth part, the build number, to the number of commits in the Ibasho series on top
-of `BASE` (25 for the first release, `0.1.0.25`; 35 for `0.2.0.35`; 39 for `0.2.1.39`; 41 for `0.2.3.41`; 43 for `0.2.4.43`; 45 for `0.2.5.45`; 47 for `0.2.5.47`, a fix to 0.2.5; 50 for `0.2.6.50`). Every change to the series, published or local, gives a
+of `BASE` (`0.2.6.50` is 0.2.6 with 50 patches). Every change to the series, published or local, gives a
 different version, and the channel name "Ibasho" tells it apart from any Linden Lab viewer. Linden Lab's own
 version of the base (26.4.0) is named in About. Re-run `configure.sh` before a release build so the number is
 current; `build.ps1` warns if the tree has moved on since.
@@ -567,7 +569,7 @@ read can't go out garbled.
 | `llpanellogin.cpp`, `panel_login.xml` | the viewer's name and version on the login screen |
 | `strings.xml` (en; translations drop their overrides), `floater_about.xml` (likewise) | the app name "Ibasho"; About credits Linden Lab's viewer as the base, says who doesn't support it, drops the Havok, Kakadu and Siren14 lines |
 | `res/viewerRes.rc`, `viewer_manifest.py` | the executable `IbashoViewer.exe`, version resources, installer name |
-| `VIEWER_VERSION.txt` | `0.2.6` |
+| `VIEWER_VERSION.txt` | Ibasho's own version ([Version](#version)) |
 | `llversioninfo.cpp` | the Ibasho channel counts as a release channel (the menu bar's normal colour) |
 | `llappviewer.cpp`, `settings.xml`, `panel_preferences_setup.xml`, `notifications.xml` (en; translations drop their override), `viewer_manifest.py` | no update checks (Linden Lab's update service isn't asked), no release notes popping up, no update settings, a grid asking for a newer viewer doesn't point to Linden Lab's download; `build_data.json` names Ibasho and no update service |
 | `settings.xml` (`ReportBugURL`), `menu_viewer.xml`, `strings.xml` | Help > Report Bug opens Ibasho's issue tracker; Linden Lab's bug-reporting links gone; freeze and missing-file messages don't send people to Linden Lab's support |
@@ -637,6 +639,9 @@ New files, all under the LGPL 2.1: `ibashohooks.h`, `ibashocommon.{h,cpp}`, `iba
 | 48 | textureStats: a missing texture with no HTTP failure says only that |
 | 49 | IbashoAgent linkStats: how the connection to the region fares (UDP and event queue, my region and its neighbours) |
 | 50 | Version: Ibasho 0.2.6 |
+| 51 | IbashoObjects: what an object no longer has (a sale, a group, a last owner) goes from its cached properties |
+| 52 | The idle frame rate waits for an IbashoAgent move to end |
+| 53 | Version: Ibasho 0.2.8 |
 
 ## License and trademarks
 

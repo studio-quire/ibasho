@@ -1,0 +1,67 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: "Claude Opus 5.6" <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 21:55:56 +0000
+Subject: [PATCH] The idle frame rate waits for an IbashoAgent move to end
+
+On a server the viewer drops to IbashoIdleFPS (2) once nothing has asked it anything for 5 s, except on autopilot or
+teleporting. A move holds the controls for up to 10 minutes on one request, so from its sixth second it went on at
+2 frames a second: turning in jerks, and ending up to half a second late, metres past where it was to stop.
+---
+ indra/newview/ibashohooks.h    | 2 ++
+ indra/newview/ibashomove.cpp   | 5 +++++
+ indra/newview/ibashoserver.cpp | 6 +++---
+ 3 files changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/indra/newview/ibashohooks.h b/indra/newview/ibashohooks.h
+index 134189a..b804275 100644
+--- a/indra/newview/ibashohooks.h
++++ b/indra/newview/ibashohooks.h
+@@ -57,6 +57,8 @@ namespace ibasho
+     bool callMicOn();
+     // IbashoAgent follow (ibashomove.cpp) ends when something else takes over the avatar's walking.
+     void endFollow(const std::string& reason);
++    // An IbashoAgent move is holding the movement controls.
++    bool moving();
+ 
+     // Read the message currently being handled; called from LLSelectMgr's handlers.
+     void onObjectProperties(LLMessageSystem* msg, S32 block);
+diff --git a/indra/newview/ibashomove.cpp b/indra/newview/ibashomove.cpp
+index f4fa63b..c32c817 100644
+--- a/indra/newview/ibashomove.cpp
++++ b/indra/newview/ibashomove.cpp
+@@ -451,6 +451,11 @@ void move(const LLSD& data)
+     });
+ }
+ 
++bool moving()
++{
++    return sActive;
++}
++
+ void stopMove(const LLSD& data)
+ {
+     bool was = sActive;
+diff --git a/indra/newview/ibashoserver.cpp b/indra/newview/ibashoserver.cpp
+index d5eca32..414f0ae 100644
+--- a/indra/newview/ibashoserver.cpp
++++ b/indra/newview/ibashoserver.cpp
+@@ -80,8 +80,8 @@ void trimMemory()
+ void limitFrameRate()
+ {
+     // Software rendering takes every core it's given, so a frame rate cap is what leaves the machine's CPU to
+-    // the agent's other work. While nothing has asked the viewer anything for a while (and it isn't walking
+-    // or teleporting), the idle rate applies: the first request after a quiet spell waits up to one idle
++    // the agent's other work. While nothing has asked the viewer anything for a while (and it isn't walking,
++    // moving or teleporting), the idle rate applies: the first request after a quiet spell waits up to one idle
+     // frame, and the ones after it run at the full rate.
+     static LLCachedControl<F32> max_fps(gSavedSettings, "IbashoMaxFPS", 0.f);
+     static LLCachedControl<F32> idle_fps(gSavedSettings, "IbashoIdleFPS", 0.f);
+@@ -93,7 +93,7 @@ void limitFrameRate()
+     if (idle_fps > 0.f && (fps <= 0.f || idle_fps < fps)
+         && LLStartUp::getStartupState() == STATE_STARTED
+         && now - LLLeap::lastRequestSeconds() > idle_after
+-        && !gAgent.getAutoPilot()
++        && !gAgent.getAutoPilot() && !moving()
+         && gAgent.getTeleportState() == LLAgent::TELEPORT_NONE)
+     {
+         fps = idle_fps;

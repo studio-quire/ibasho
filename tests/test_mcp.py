@@ -227,6 +227,7 @@ async def test_dialog_needs_one_of_button_or_text(world_connected):
 async def test_over_stdio(world_connected):
     """The real thing: `python -m ibasho --config ... mcp` as a subprocess, over its stdin and stdout."""
     w = world_connected
+    w.viewer.handlers[("IbashoAgent", "balance")] = lambda d: {"balance": 42, "known": True}   # else status waits 15 s
     params = StdioServerParameters(command=sys.executable,
                                    args=["-m", "ibasho", "--config", str(w.cfg.path), "mcp"])
     async with Client(params) as c:
